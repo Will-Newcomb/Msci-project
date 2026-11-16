@@ -3,12 +3,10 @@ import matplotlib.pyplot as plt
 from scipy.optimize import minimize
 from qiskit.quantum_info import Pauli
 
-# Import your own modules
 import Config
 import Tools.Tools as Tools
 import MatrixVer.DLA_Cartan_Strcture as dla
-import MatrixVer.Simulation as Simulation  # <--- Importing your new math module
-
+import MatrixVer.Simulation as Simulation 
 
 
 # --- Initialization and DLA Setup ---
@@ -41,7 +39,7 @@ def main():
 
     #summing all the drift k matrices
     kDrift = Simulation.DriftK(K_drift_matrices,DriftCoeff)
-    kDrift = sum(K_drift_matrices) * DriftCoeff
+    #kDrift = sum(K_drift_matrices) * DriftCoeff
 
 
     #create the inital 2d guess array for the basis elemnts of the K matrix ie arrys of guessed values for d time steps

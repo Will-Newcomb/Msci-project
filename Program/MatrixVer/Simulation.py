@@ -1,7 +1,9 @@
 import MatrixVer.DLA_Cartan_Strcture as dla
 import numpy as np
 from scipy.sparse import csr_matrix
+from scipy.sparse.linalg import eigsh
 from scipy.sparse.linalg import expm_multiply
+from qiskit.quantum_info import SparsePauliOp
 
 #note to self the index map and list ordering match
 
@@ -148,9 +150,35 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
             grad[l, k] = -np.dot(backwardprop[l], derivative_a) / np.dot(backwardprop[-1], backwardprop[-1])
     return grad
 
-# analsysis tool
 
-#THIS IS CORRECT
+def initGradientCalc(a_final, a_target, control_pulses, dt, Kdrift, Kcontrol, cartan_indices):
+
+    #calculating the terms for the V vector
+    A = np.linalg.norm(a_target)
+    V = np.linalg.norm(a_final)
+    F = np.dot(a_target, a_final)
+
+    #making sure no division by 0
+    if A == 0 or V == 0:
+        return np.zeros(len(cartan_indices))
+
+    #Compute terminal gradient vector v_T
+    v_T = -(a_target / (A * V)) + (F / (A * (V**3))) * a_final
+
+    #Backward propagate v_T to t = 0 to get v_0 (Eq. B35)
+    v_backward_states = backward_propagate_sparse(v_T, control_pulses, dt, Kdrift, Kcontrol)
+    v_0 = v_backward_states[0]
+
+    # selction
+    # have to extract the operators that correspond to the ones i want 
+    #ie cartan indeices are the indeices of the operators in the list that are in the starting operator
+    grad_c = v_0[cartan_indices]
+
+    return grad_c
+
+
+
+#might have to chnage this for the new gradient calculation
 def compute_infidelity(a_final, a_target):
 
     norm_target_sq = np.dot(a_target, a_target)
@@ -159,7 +187,6 @@ def compute_infidelity(a_final, a_target):
         return 1.0
 
     return 1.0 - (np.dot(a_final, a_target) / norm_target_sq)
-
 
 
 
@@ -182,37 +209,35 @@ def optimizationloop(falt_pulses, a_init, a_target, dt, Kdrift, Kcontrol, steps,
     #have to flattern gradient again for scipy
     return current_infidelity, grad_2d.flatten()
 
-import numpy as np
-from qiskit.quantum_info import SparsePauliOp
 
-def compute_ground_state_infidelity_dla(a_final_vec, a_target_vec, pauli_strings):
-    """
-    Reconstructs the operator matrices from DLA coordinate vectors, extracts 
-    their ground states, and computes the state infidelity.
-    
-    Inputs:
-        a_final_vec: 1D numpy array of the final operator in the DLA basis
-        a_target_vec: 1D numpy array of the target operator in the DLA basis
-        pauli_strings: List of Pauli strings in the EXACT order matching the DLA indices
-    """
-    # 1. Reconstruct the Qiskit operators using your DLA coefficients and Pauli list
-    A_final = SparsePauliOp(pauli_strings, a_final_vec)
-    A_target = SparsePauliOp(pauli_strings, a_target_vec)
-    
-    # 2. Convert to matrices
-    matrix_final = A_final.to_matrix()
-    matrix_target = A_target.to_matrix()
-    
-    # 3. Diagonalize to find eigenvalues and eigenvectors
-    evals_final, evecs_final = np.linalg.eigh(matrix_final)
-    evals_target, evecs_target = np.linalg.eigh(matrix_target)
-    
-    # 4. Extract the ground state vector 
-    gs_final = evecs_final[:, 0]
-    gs_target = evecs_target[:, 0]
-    
-    # 5. Compute state infidelity: 1 - |<psi_final | psi_target>|^2
-    overlap = np.vdot(gs_final, gs_target)
-    state_infidelity = 1.0 - (np.abs(overlap) ** 2)
-    
+
+
+
+
+
+def GroundState(Vec, pauli_strings):
+    AInit = SparsePauliOp(pauli_strings, Vec)
+    AInit = AInit.to_matrix(sparse=True)
+    initalEValues, initalEVectors = eigsh(AInit, k=1, which='SA')
+
+    return  initalEVectors[:,0]
+
+def GSinfil(Final, Target):
+    overlap = np.vdot(Target, Final)
+    return 1.0 - (np.abs(overlap) ** 2)
+
+def compute_ground_state_infidelity_dla(controlPulses, a_int_vec, a_target_vec, pauli_strings, HDrift, Hcontrol, dt, g):
+
+    gsInital = GroundState(a_int_vec, pauli_strings)
+    gsTarget = GroundState(a_target_vec, pauli_strings)
+
+
+    #have to make them into sparce matrices as the propogation uses this might be able to use m y pauli version?
+    #using pauli matrices as structure ocnstants wernt made so this is easiet way to make sprace matrices
+    HDrift= -1j * SparsePauliOp(HDrift,coeffs = np.ones(len(HDrift))*g).to_matrix(sparse=True)
+    HControl= [-1j * SparsePauliOp(term).to_matrix(sparse=True) for term in Hcontrol]    
+    gsFinal = propagate_operator_sparse(gsInital, controlPulses, dt, HDrift, HControl)[-1]
+
+    state_infidelity = GSinfil(gsFinal, gsTarget)
     return state_infidelity
+

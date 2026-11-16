@@ -17,8 +17,7 @@ def main():
     timestep = Config.Timestep
     steps = Config.Steps
     activeSystem = Config.activeSystem
-
-
+    DriftCoeff = Config.driftCoeff
 
     # Generate control excluding drift terms
     controlAlgebra_dict = {i: Pauli(i) for i in Config.controlSets[activeSystem]}
@@ -41,7 +40,8 @@ def main():
     K_control_matrices =Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
 
     #summing all the drift k matrices
-    kDrift = Simulation.DriftK(K_drift_matrices,Config.driftCoeff)
+    kDrift = Simulation.DriftK(K_drift_matrices,DriftCoeff)
+    kDrift = sum(K_drift_matrices) * DriftCoeff
 
 
     #create the inital 2d guess array for the basis elemnts of the K matrix ie arrys of guessed values for d time steps
@@ -63,21 +63,22 @@ def main():
         args=(StratingVector, TargetVector, timestep, kDrift, K_control_matrices, steps, num_controls),
         method='L-BFGS-B',
         jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
-        options={'maxiter': 1000}
+        options={'maxiter': 5000}
     )
-
+    print("Success:", result.success)
+    print("Message:", result.message)
+    print("Iterations:", result.nit)
+    print("Max gradient component:", np.max(np.abs(result.jac)))
 
     optimized_pulses = result.x.reshape((steps, num_controls))
     final_infidelity = result.fun
 
-
-    Finalop = Simulation.propagate_operator_sparse(StratingVector, optimized_pulses, timestep, kDrift,K_control_matrices)
-    stateinfil = Simulation.compute_ground_state_infidelity_dla(Finalop[-1], TargetVector, pauliLiearray)
-    print(stateinfil)
+    #caulting the ground state 
+    #stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,timestep, DriftCoeff)
+    #print("stateinfil:", stateinfil)
 
 
     timeaxis = np.linspace(0,timestep*steps,steps)
-    print(len(timeaxis))
     plt.plot(timeaxis,optimized_pulses[:, 1], label = controlAlgebra_list[1].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 0], label = controlAlgebra_list[0].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 2], label = controlAlgebra_list[2].to_label())
@@ -92,7 +93,7 @@ def main():
 
 
     plt.show()
-    print(final_infidelity)
+    print("opinfil:", final_infidelity)
 
 
 if __name__ == "__main__":

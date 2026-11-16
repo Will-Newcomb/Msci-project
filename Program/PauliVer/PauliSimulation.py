@@ -22,8 +22,6 @@ def computeCommutator(Hamiltonian, InvarientOp):
     
     return (-1j * commutator).simplify()
 
-
-
 #This computes the transfrom propgaiton by taylor expanding the expoenential and then using the fact DA/Dt equals the commutator with H terms and then taking the coefficants
 #it applied k^A by using K(KA) where KA is a new A vector
 #order is how many terms deep it goes might want to check that
@@ -83,7 +81,7 @@ def compute_gradient_2nd_order_matrix_free(forwardprop, backwardprop, current_pu
 
     norm_target_sq = float(np.sum(np.abs(backwardprop[-1].simplify().coeffs)**2))
     for l in range(steps):
-        # State entering the l-th step (matches a_{l-1} in math)[cite: 22]
+        # State entering the l-th step (matches a_{l-1} in math)
         A_l = forwardprop[l]
         
         # Backward-propagated state exiting the l-th step (matches b_{l+1} in math)[cite: 22]
@@ -175,6 +173,9 @@ def compute_infidelity(A_final, A_target):
         return 1.0
         
     return 1.0 - (dot_product / norm_target_sq)
+
+
+
 
 
 def compute_ground_state_infidelity_pauli(A_final, A_target):

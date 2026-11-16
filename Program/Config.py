@@ -3,7 +3,7 @@ import Tools.Tools as Tools
 
 #System properties
 activeSystem = "linearSpinChain"
-NQubits=4
+NQubits=25
 
 #Evolution properties
 Timestep = 0.08

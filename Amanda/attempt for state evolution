@@ -1,0 +1,91 @@
+
+"""State evolution under the piecewise-constant optimal controls.
+
+Designed for the small, dense-matrix systems used by cartan_transformation.py.
+"""
+import numpy as np
+from scipy.linalg import expm
+from initial_hamiltonian import pauli_matrix
+
+
+def _ground_state(H, tolerance=1e-9):
+    energies, vectors = np.linalg.eigh(H)
+    if len(energies) > 1 and energies[1] - energies[0] < tolerance:
+        raise ValueError('Ground state is degenerate; a single target ground-state fidelity is ambiguous.')
+    return vectors[:, 0]
+
+
+def evolve_optimal_state(result, target_hamiltonian, steps_per_bin=10):
+    """Evolve the ground state of result['K0'] using the optimised pulse schedule.
+
+    Returns times, states, target fidelities, energies, and final-unitary checks.
+    The optimised controls are piecewise constant over each bin.
+    """
+    if not isinstance(steps_per_bin, int) or steps_per_bin < 1:
+        raise ValueError('steps_per_bin must be a positive integer')
+    K0 = np.asarray(result['K0'], dtype=complex)
+    KT = np.asarray(target_hamiltonian, dtype=complex)
+    if K0.shape != KT.shape or K0.ndim != 2 or K0.shape[0] != K0.shape[1]:
+        raise ValueError('K0 and target_hamiltonian must be square matrices of equal size')
+    pulses = np.asarray(result['pulses'], dtype=float)
+    control_terms = result['control_terms']
+    drift_terms = result['drift_terms']
+    if pulses.ndim != 2 or pulses.shape[1] != len(control_terms):
+        raise ValueError('Pulse shape does not match control terms')
+    total_time = float(result['total_time'])
+    g = float(result.get('drift_strength', 1.0))
+    if total_time <= 0 or len(pulses) == 0:
+        raise ValueError('Total time and number of pulse bins must be positive')
+
+    Hdrift = g * sum((pauli_matrix(p) for p in drift_terms), np.zeros_like(K0))
+    Hcontrols = [pauli_matrix(p) for p in control_terms]
+    psi0 = _ground_state(K0)
+    target = _ground_state(KT)
+    psi = psi0.copy()
+    dt = total_time / (len(pulses) * steps_per_bin)
+    times = [0.0]
+    states = [psi.copy()]
+    fidelities = [float(abs(np.vdot(target, psi)) ** 2)]
+    energies = [float(np.vdot(psi, KT @ psi).real)]
+    U = np.eye(K0.shape[0], dtype=complex)
+    for row in pulses:
+        H = Hdrift.copy()
+        for amplitude, Hcontrol in zip(row, Hcontrols):
+            H += amplitude * Hcontrol
+        Ustep = expm(-1j * dt * H)
+        for _ in range(steps_per_bin):
+            psi = Ustep @ psi
+            U = Ustep @ U
+            times.append(len(times) * dt)
+            states.append(psi.copy())
+            fidelities.append(float(abs(np.vdot(target, psi)) ** 2))
+            energies.append(float(np.vdot(psi, KT @ psi).real))
+    return {
+        'times': np.array(times),
+        'states': np.array(states),
+        'target_fidelity': np.array(fidelities),
+        'target_energy': np.array(energies),
+        'final_state': psi,
+        'final_fidelity': fidelities[-1],
+        'initial_state': psi0,
+        'target_state': target,
+        'final_unitary': U,
+        'unitary_error': float(np.linalg.norm(U - result['V'])),
+        'state_norm_error': float(np.max(np.abs(np.linalg.norm(states, axis=1) - 1))),
+    }
+
+
+def plot_state_evolution(evolution, filename=None, show=True):
+    """Plot fidelity with the target ground state versus evolution time."""
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(7, 4))
+    ax.plot(evolution['times'], evolution['target_fidelity'])
+    ax.set(xlabel='Time', ylabel='Target ground-state fidelity',
+           title='State evolution under optimised control pulses', ylim=(0, 1.02))
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    if filename:
+        fig.savefig(filename, dpi=180)
+    if show:
+        plt.show()
+    return fig, ax

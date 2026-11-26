@@ -42,7 +42,7 @@ def main():
     K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
     K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
     #summing all the drift k matrices
-    
+
     kDrift = Simulation.DriftK(K_drift_matrices,DriftCoeff)
     #kDrift = sum(K_drift_matrices) * DriftCoeff
 
@@ -61,7 +61,7 @@ def main():
     #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
     num_controls = len(controlAlgebra_list)
 
-    with tqdm(total=400, desc="Optimizing", unit="iter") as pbar:
+    with tqdm(total=150, desc="Optimizing", unit="iter") as pbar:
         result = minimize(
             fun=Simulation.optimizationloop,
             x0=totalInitalGuesses,
@@ -72,7 +72,7 @@ def main():
             options={
                     "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                     "ftol": 1e-14,  # Lowered from default 2.22e-9
-                    "maxiter": 400,  # Give it enough iterations to reach the true minimum
+                    "maxiter": 150,  # Give it enough iterations to reach the true minimum
                     "maxfun": 10000,
                 }
         )

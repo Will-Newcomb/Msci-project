@@ -218,7 +218,7 @@ def optimizationloop(falt_pulses, a_init, a_target, Kdrift, Kcontrol, Numbins, n
     grad_2d = grad_2d.flatten()
 
 
-    totalGrad = np.append(grad_2d, totalTimeGrad)
+    totalGrad = np.append(grad_2d, 0)
 
     #Calculate gradient with respect to total time
 

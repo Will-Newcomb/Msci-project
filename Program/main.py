@@ -2,11 +2,17 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import minimize
 from qiskit.quantum_info import Pauli
+from tqdm import tqdm
 
 import Config
 import Tools.Tools as Tools
 import MatrixVer.DLA_Cartan_Strcture as dla
 import MatrixVer.Simulation as Simulation 
+
+from scipy.optimize import check_grad
+
+# Assuming you already have: a_init, a_target, dt, Kdrift, Kcontrol, steps, num_controls
+# and initial_pulses (your 1D starting array for minimize)
 
 
 # --- Initialization and DLA Setup ---
@@ -21,7 +27,6 @@ def main():
     controlAlgebra_dict = {i: Pauli(i) for i in Config.controlSets[activeSystem]}
     controlAlgebra_list = list(controlAlgebra_dict.values())
 
-
     #take set of drift terms
     DriftAlgebra_dict = {i: Pauli(i) for i in Config.driftSets[activeSystem]}
     DriftAlgebra_list = list(DriftAlgebra_dict.values())
@@ -35,34 +40,41 @@ def main():
     #outputs a list of matrices in order of the contol list and dimensional order of the pualiliearray/index map
 
     K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
-    K_control_matrices =Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
-
+    K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
     #summing all the drift k matrices
     kDrift = Simulation.DriftK(K_drift_matrices,DriftCoeff)
     #kDrift = sum(K_drift_matrices) * DriftCoeff
 
-
     #create the inital 2d guess array for the basis elemnts of the K matrix ie arrys of guessed values for d time steps
     #arrays of size steps and then one value for eahc contorl element
-    initial_pulses = np.random.uniform(-0.1, 0.1, size=(steps, len(controlAlgebra_list)))
+    initial_pulses = np.random.uniform(-1, 1, size=(steps, len(controlAlgebra_list)))
     flat_initial_guess = initial_pulses.flatten()
 
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
     StratingVector = Tools.vectorMaker(Config.StartingVectorTerms,Config.StartingVectorcoeff, pauliLiearray, index_map)
     TargetVector = Tools.vectorMaker(Config.TargetVectorTerms,Config.TargetVectorCoeff,pauliLiearray, index_map)
 
-
     #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
     num_controls = len(controlAlgebra_list)
 
-    result = minimize(
-        fun=Simulation.optimizationloop,
-        x0=flat_initial_guess,
-        args=(StratingVector, TargetVector, timestep, kDrift, K_control_matrices, steps, num_controls),
-        method='L-BFGS-B',
-        jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
-        options={'maxiter': 5000}
-    )
+    print(timestep*steps)
+
+    with tqdm(total=400, desc="Optimizing", unit="iter") as pbar:
+        result = minimize(
+            fun=Simulation.optimizationloop,
+            x0=flat_initial_guess,
+            args=(StratingVector, TargetVector, timestep, kDrift, K_control_matrices, steps, num_controls),
+            method='L-BFGS-B',
+            jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
+            callback=lambda xk: pbar.update(1),
+            options={
+                    "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
+                    "ftol": 1e-14,  # Lowered from default 2.22e-9
+                    "maxiter": 400,  # Give it enough iterations to reach the true minimum
+                    "maxfun": 10000,
+                }
+        )
+        #remeber that the gradient of with respect to each contol parameter scales as 1/d so goes to 0
     print("Success:", result.success)
     print("Message:", result.message)
     print("Iterations:", result.nit)
@@ -76,7 +88,7 @@ def main():
     #print("stateinfil:", stateinfil)
 
 
-    timeaxis = np.linspace(0,timestep*steps,steps)
+    timeaxis = (np.arange(steps) + 0.5) * timestep
     plt.plot(timeaxis,optimized_pulses[:, 1], label = controlAlgebra_list[1].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 0], label = controlAlgebra_list[0].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 2], label = controlAlgebra_list[2].to_label())

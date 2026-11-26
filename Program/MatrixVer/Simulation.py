@@ -122,7 +122,8 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
     #creating 0 matrix for gradient of every control at every time step
     num_controls = len(Kcontrol)
     grad = np.zeros((steps, num_controls))
-    
+    denom = np.linalg.norm(forwardprop[0]) * np.linalg.norm(backwardprop[-1])
+
     for l in range(steps):
 
         a_l = forwardprop[l]
@@ -147,7 +148,7 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
             derivative_a = (timestep * K_k_a) - (0.5 * (timestep ** 2) * commutator_a)
             
             # 4. Final gradient calculation[cite: 22]
-            grad[l, k] = -np.dot(backwardprop[l], derivative_a) / np.dot(backwardprop[-1], backwardprop[-1])
+            grad[l, k] = -np.dot(backwardprop[l], derivative_a) / denom
     return grad
 
 
@@ -181,7 +182,7 @@ def initGradientCalc(a_final, a_target, control_pulses, dt, Kdrift, Kcontrol, ca
 #might have to chnage this for the new gradient calculation
 def compute_infidelity(a_final, a_target):
 
-    norm_target_sq = np.dot(a_target, a_target)
+    norm_target_sq = np.linalg.norm(a_final) * np.linalg.norm(a_target)
     #cehck for 0 vector
     if norm_target_sq == 0:
         return 1.0

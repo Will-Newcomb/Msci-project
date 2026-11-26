@@ -112,7 +112,7 @@ def DriftK(K, g):
     return sum(K) * g
 
 
-def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_pulses):
+def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_pulses, numbins):
     """
     Calculates the gradient using the second-order approximation.
     Reconstructs K_l on the fly by adding the drift and active controls.
@@ -123,18 +123,22 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
     num_controls = len(Kcontrol)
     grad = np.zeros((steps, num_controls))
     denom = np.linalg.norm(forwardprop[0]) * np.linalg.norm(backwardprop[-1])
-
+    grad_dt = 0
     for l in range(steps):
 
         a_l = forwardprop[l]
-
+        b_l = backwardprop[l]
         # Reconstruct the total K_l matrix for this specific time step[cite: 16]
         K_t_control = Kupdate(Kcontrol, control_pulses[l])
         K_l = Kdrift + K_t_control 
         
         # Precompute K_l @ a_l once per time step for efficiency
         K_l_a = K_l.dot(a_l)
-        
+
+
+        #Gradient with time derative part
+        grad_dt += -np.dot(backwardprop[l], K_l_a) / denom
+
         for k in range(num_controls):
             K_k_c = Kcontrol[k]
             
@@ -148,8 +152,10 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
             derivative_a = (timestep * K_k_a) - (0.5 * (timestep ** 2) * commutator_a)
             
             # 4. Final gradient calculation[cite: 22]
-            grad[l, k] = -np.dot(backwardprop[l], derivative_a) / denom
-    return grad
+            grad[l, k] = -np.dot(b_l, derivative_a) / denom
+
+    totalTimeGrad = grad_dt / numbins
+    return grad, totalTimeGrad
 
 
 def initGradientCalc(a_final, a_target, control_pulses, dt, Kdrift, Kcontrol, cartan_indices):
@@ -190,26 +196,34 @@ def compute_infidelity(a_final, a_target):
     return 1.0 - (np.dot(a_final, a_target) / norm_target_sq)
 
 
-
-def optimizationloop(falt_pulses, a_init, a_target, dt, Kdrift, Kcontrol, steps, num_controls):
+def optimizationloop(falt_pulses, a_init, a_target, Kdrift, Kcontrol, Numbins, num_controls):
     #scipy only takes flat pulses so have to remake them into 2d array for our functions
-    current_pulses = falt_pulses.reshape((steps, num_controls))
+    totalTime = falt_pulses[-1]
+    flatPulses = falt_pulses[0:-1]
+
+    timestep = totalTime/Numbins
+    current_pulses = flatPulses.reshape((Numbins, num_controls))
 
     #forward propogate according to our new or inital pulses
-    forwardsprop = propagate_operator_sparse(a_init, current_pulses, dt, Kdrift, Kcontrol)
+    forwardsprop = propagate_operator_sparse(a_init, current_pulses, timestep, Kdrift, Kcontrol)
 
     #calculate the infedility of our function
     current_infidelity = compute_infidelity(forwardsprop[-1], a_target)
 
     #calculate the backwards propogated states
-    backwardprop = backward_propagate_sparse(a_target, current_pulses, dt, Kdrift, Kcontrol)
+    backwardprop = backward_propagate_sparse(a_target, current_pulses, timestep, Kdrift, Kcontrol)
 
     #calculate the gradient
-    grad_2d = gradientCalc(dt, Kdrift, Kcontrol, forwardsprop, backwardprop, current_pulses)
+    grad_2d, totalTimeGrad = gradientCalc(timestep, Kdrift, Kcontrol, forwardsprop, backwardprop, current_pulses, Numbins)
+    grad_2d = grad_2d.flatten()
+
+
+    totalGrad = np.append(grad_2d, totalTimeGrad)
+
+    #Calculate gradient with respect to total time
 
     #have to flattern gradient again for scipy
-    return current_infidelity, grad_2d.flatten()
-
+    return current_infidelity, totalGrad
 
 
 

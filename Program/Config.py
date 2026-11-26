@@ -3,16 +3,20 @@ import Tools.Tools as Tools
 
 #System properties
 activeSystem = "linearSpinChain"
-NQubits=34
+NQubits=4
 
 #Evolution properties
 Timestep = 0.05
-Steps = 3300
-TotalTime = 2
-#3300 
+Steps = 500
+
+#next set of evolution properties
+TotalTime = 8
+NumBins = 40
+#3300 and 34 qbits
 
 
-
+#TotalTime = 60
+#NumBins = 350
 
 #LinearSpinChainProperties
 singleControlType = "Z"

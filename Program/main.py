@@ -18,8 +18,8 @@ from scipy.optimize import check_grad
 # --- Initialization and DLA Setup ---
 
 def main():
-    timestep = Config.Timestep
-    steps = Config.Steps
+    TotalTime = Config.TotalTime
+    NumBins = Config.NumBins
     activeSystem = Config.activeSystem
     DriftCoeff = Config.driftCoeff
 
@@ -42,13 +42,17 @@ def main():
     K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
     K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
     #summing all the drift k matrices
+    
     kDrift = Simulation.DriftK(K_drift_matrices,DriftCoeff)
     #kDrift = sum(K_drift_matrices) * DriftCoeff
 
     #create the inital 2d guess array for the basis elemnts of the K matrix ie arrys of guessed values for d time steps
     #arrays of size steps and then one value for eahc contorl element
-    initial_pulses = np.random.uniform(-1, 1, size=(steps, len(controlAlgebra_list)))
+    initial_pulses = np.random.uniform(-1, 1, size=(NumBins, len(controlAlgebra_list)))
     flat_initial_guess = initial_pulses.flatten()
+
+    #adding in totaltime to the end of initalgueeses for scipy minmise
+    totalInitalGuesses = np.append(flat_initial_guess, TotalTime)
 
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
     StratingVector = Tools.vectorMaker(Config.StartingVectorTerms,Config.StartingVectorcoeff, pauliLiearray, index_map)
@@ -57,13 +61,11 @@ def main():
     #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
     num_controls = len(controlAlgebra_list)
 
-    print(timestep*steps)
-
     with tqdm(total=400, desc="Optimizing", unit="iter") as pbar:
         result = minimize(
             fun=Simulation.optimizationloop,
-            x0=flat_initial_guess,
-            args=(StratingVector, TargetVector, timestep, kDrift, K_control_matrices, steps, num_controls),
+            x0=totalInitalGuesses,
+            args=(StratingVector, TargetVector, kDrift, K_control_matrices, NumBins, num_controls),
             method='L-BFGS-B',
             jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
             callback=lambda xk: pbar.update(1),
@@ -80,15 +82,19 @@ def main():
     print("Iterations:", result.nit)
     print("Max gradient component:", np.max(np.abs(result.jac)))
 
-    optimized_pulses = result.x.reshape((steps, num_controls))
+    resultFinalTime = result.x[-1]
+    resultflastpulses = result.x[0:-1]
+    optimized_pulses = resultflastpulses.reshape((NumBins, num_controls))
     final_infidelity = result.fun
+    finalTimestep = resultFinalTime/NumBins
+
 
     #caulting the ground state 
-    #stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,timestep, DriftCoeff)
-    #print("stateinfil:", stateinfil)
+    stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
+    print("stateinfil:", stateinfil)
 
-
-    timeaxis = (np.arange(steps) + 0.5) * timestep
+    print("FinalTime:",resultFinalTime )
+    timeaxis = (np.arange(NumBins) + 0.5) * resultFinalTime/NumBins
     plt.plot(timeaxis,optimized_pulses[:, 1], label = controlAlgebra_list[1].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 0], label = controlAlgebra_list[0].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 2], label = controlAlgebra_list[2].to_label())

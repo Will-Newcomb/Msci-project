@@ -1,5 +1,6 @@
 import numpy as np
 import Tools.Tools as Tools
+from math import pi
 
 #System properties
 activeSystem = "linearSpinChain"
@@ -10,8 +11,8 @@ Timestep = 0.05
 Steps = 500
 
 #next set of evolution properties
-TotalTime = 8
-NumBins = 40
+TotalTime = NQubits*pi*0.5+1
+NumBins = 30*NQubits
 #3300 and 34 qbits
 
 

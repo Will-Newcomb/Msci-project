@@ -5,14 +5,15 @@ from math import pi
 #System properties
 activeSystem = "linearSpinChain"
 NQubits=4
+Target = "GHZ"
 
 #Evolution properties
 Timestep = 0.05
 Steps = 500
 
 #next set of evolution properties
-TotalTime = NQubits*pi*0.5+1
-NumBins = 30*NQubits
+TotalTime = NQubits*pi*2
+NumBins = 20*NQubits
 #3300 and 34 qbits
 
 
@@ -36,7 +37,7 @@ TargetVectorCoeff = -np.ones(NQubits)
 
 #Sets of different system artichetures
 driftSets = {
-    "linearSpinChain": Tools.interactionTerms(NQubits, interactionType) 
+    "linearSpinChain": Tools.interactionTerms(NQubits, interactionType)
 }
 
 controlSets = {
@@ -44,5 +45,16 @@ controlSets = {
 }
 
 
+left, right = Tools.clusterEndterms(NQubits, singleControlType, endChainType)
+
+TargetSets = {"Cluster": Tools.ClusterTriterm(NQubits,endChainType, singleControlType)+left+right,
+               "GHZ":Tools.interactionTerms(NQubits, interactionType) + ["Z"*NQubits]
+}
+#"SplitChain":[Tools.interactionTerms(NQubits/2, interactionType) + ["Z"*NQubits/2],Tools.interactionTerms(NQubits/2, interactionType) + ["Z"*NQubits/2]]
+TargetCoeffs = {"Cluster": np.ones(NQubits),
+                 "GHZ": -np.ones(NQubits)
+}
+
+#"SplitChain": [-np.ones(NQubits/2),-np.ones(NQubits/2)]
 
 

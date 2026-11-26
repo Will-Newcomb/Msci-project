@@ -30,3 +30,13 @@ def interactionTerms(N, Type):
     type2 = Type * 2
     return [base[:i] + type2 + base[i+2:] for i in range(N - 1)]
 
+def ClusterTriterm(N, type, type2):
+    base = "I" * N
+    interacationTerm = type+type2+type
+    return[base[:i]+interacationTerm+base[i+3:] for i in range(N-2)]
+
+def clusterEndterms(N,type,type2):
+    base = "I" * N
+    endTermLeft = type+type2
+    endtermRight = type2+type
+    return [endTermLeft+base[2:]], [base[:-2]+endtermRight]

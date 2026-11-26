@@ -15,13 +15,12 @@ from scipy.optimize import check_grad
 # and initial_pulses (your 1D starting array for minimize)
 
 
-# --- Initialization and DLA Setup ---
-
 def main():
     TotalTime = Config.TotalTime
     NumBins = Config.NumBins
     activeSystem = Config.activeSystem
     DriftCoeff = Config.driftCoeff
+    Targetop = Config.Target
 
     # Generate control excluding drift terms
     controlAlgebra_dict = {i: Pauli(i) for i in Config.controlSets[activeSystem]}
@@ -48,7 +47,8 @@ def main():
 
     #create the inital 2d guess array for the basis elemnts of the K matrix ie arrys of guessed values for d time steps
     #arrays of size steps and then one value for eahc contorl element
-    initial_pulses = np.random.uniform(-1, 1, size=(NumBins, len(controlAlgebra_list)))
+    initial_pulses = np.random.uniform(-0.01, 0.01, size=(NumBins, len(controlAlgebra_list)))
+    #WHY DOES CHAHNGING TO 1 MAKE IT NOISE
     flat_initial_guess = initial_pulses.flatten()
 
     #adding in totaltime to the end of initalgueeses for scipy minmise
@@ -56,26 +56,36 @@ def main():
 
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
     StratingVector = Tools.vectorMaker(Config.StartingVectorTerms,Config.StartingVectorcoeff, pauliLiearray, index_map)
-    TargetVector = Tools.vectorMaker(Config.TargetVectorTerms,Config.TargetVectorCoeff,pauliLiearray, index_map)
-
+    TargetVector = Tools.vectorMaker(Config.TargetSets[Targetop],Config.TargetCoeffs[Targetop],pauliLiearray, index_map)
     #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
-    num_controls = len(controlAlgebra_list)
 
-    with tqdm(total=150, desc="Optimizing", unit="iter") as pbar:
+    num_controls = len(controlAlgebra_list)
+    target_infidelity = 1e-10
+
+    with tqdm(total=300, desc="Optimizing", unit="iter") as pbar:
+
+        def stop_callback(intermediate_result):
+            infidelity = intermediate_result.fun
+            pbar.set_postfix(infidelity=f"{infidelity:.3e}")
+            pbar.update(1)
+
+            #if infidelity <= target_infidelity:
+                #raise StopIteration
+
         result = minimize(
             fun=Simulation.optimizationloop,
             x0=totalInitalGuesses,
             args=(StratingVector, TargetVector, kDrift, K_control_matrices, NumBins, num_controls),
             method='L-BFGS-B',
             jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
-            callback=lambda xk: pbar.update(1),
+            callback=stop_callback,
             options={
                     "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                     "ftol": 1e-14,  # Lowered from default 2.22e-9
-                    "maxiter": 150,  # Give it enough iterations to reach the true minimum
+                    "maxiter": 300,  # Give it enough iterations to reach the true minimum
                     "maxfun": 10000,
                 }
-        )
+                )
         #remeber that the gradient of with respect to each contol parameter scales as 1/d so goes to 0
     print("Success:", result.success)
     print("Message:", result.message)

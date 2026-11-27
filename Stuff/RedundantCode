@@ -303,3 +303,22 @@ def propagate_step_rk4_matrix_free(A_t, H_drift, H_control_list, control_coeffs,
         print(f"dt = {test_dt} -> check_grad error = {err:.3e}")
 
             test_pulses = np.random.randn(steps * num_controls) * 0.1
+
+    
+    plt.plot(timeaxis,optimized_pulses[:, 0], label = controlAlgebra_list[0].to_label())
+    plt.plot(timeaxis,optimized_pulses[:, Nqubits//2], label = controlAlgebra_list[Nqubits//2].to_label())
+    plt.plot(timeaxis,optimized_pulses[:, -3], label = controlAlgebra_list[-3].to_label())
+    plt.ylabel("f(t)/g")
+    plt.xlabel("gt/2pi") # tau=2pi/g
+    plt.legend()
+    plt.show()
+
+
+    plt.plot(timeaxis,optimized_pulses[:, -1], label = controlAlgebra_list[-1].to_label())
+    plt.plot(timeaxis,optimized_pulses[:, -2], label = controlAlgebra_list[-2].to_label())
+    plt.legend()
+    plt.show()
+
+
+    plt.show()
+    print("opinfil:", final_infidelity)

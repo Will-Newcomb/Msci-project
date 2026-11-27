@@ -4,7 +4,7 @@ from math import pi
 
 #System properties
 activeSystem = "linearSpinChain"
-NQubits=8
+NQubits=5
 Target = "GHZ"
 inital= False
 

@@ -4,6 +4,8 @@ from scipy.optimize import minimize
 from qiskit.quantum_info import Pauli
 from tqdm import tqdm
 from math import pi
+from datetime import datetime
+import json
 
 import Config
 import Tools.Tools as Tools
@@ -21,6 +23,8 @@ def main():
     DriftCoeff = Config.driftCoeff
     Targetop = Config.Target
     config = Config.inital
+    Nqubits = Config.NQubits
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
     # Generate control excluding drift terms
     controlAlgebra_dict = {i: Pauli(i) for i in Config.controlSets[activeSystem]}
@@ -77,70 +81,111 @@ def main():
     cartanset = Config.CartanSets[activeSystem]
     cartanidx = np.array([index_map[term] for term in cartanset])
 
-    with tqdm(total=200, desc="Optimizing", unit="iter") as pbar:
 
-        def stop_callback(intermediate_result):
-            infidelity = intermediate_result.fun
-            pbar.set_postfix(infidelity=f"{infidelity:.3e}")
-            pbar.update(1)
+    history = []
 
-            if infidelity <= target_infidelity:
-                raise StopIteration
+    file_tag = f"{Targetop}_{Nqubits}q_{run_id}"
+    history_csv = f"optimization_history_{file_tag}.csv"
+    summary_csv = f"optimization_summary_{file_tag}.csv"
+    control_csv = f"optimization_control_{file_tag}.csv"
 
-        result = minimize(
-            fun=Simulation.optimizationloop,
-            x0=totalInitalGuesses,
-            args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, config),
-            method='L-BFGS-B',
-            jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
-            callback=stop_callback,
-            options={
-                    "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
-                    "ftol": 1e-14,  # Lowered from default 2.22e-9
-                    "maxiter": 300,  # Give it enough iterations to reach the true minimum
-                    "maxfun": 10000,
-                }
-                )
-        #remeber that the gradient of with respect to each contol parameter scales as 1/d so goes to 0
-    print("Success:", result.success)
-    print("Message:", result.message)
-    print("Iterations:", result.nit)
-    print("Max gradient component:", np.max(np.abs(result.jac)))
+    try:
+        with tqdm(total=200, desc="Optimizing", unit="iter") as pbar:
+
+            def stop_callback(intermediate_result):
+                infidelity = intermediate_result.fun
+
+                #sets of data to save
+                history.append({"run_id": run_id,
+                                "Nqubits": Nqubits,
+                                "step": len(history),
+                                "infideility": infidelity,
+                                })
+
+
+                pbar.set_postfix(infidelity=f"{infidelity:.3e}")
+                pbar.update(1)
+
+                if infidelity <= target_infidelity:
+                    raise StopIteration
+
+            result = minimize(
+                fun=Simulation.optimizationloop,
+                x0=totalInitalGuesses,
+                args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, config),
+                method='L-BFGS-B',
+                jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
+                callback=stop_callback,
+                options={
+                        "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
+                        "ftol": 1e-14,  # Lowered from default 2.22e-9
+                        "maxiter": 300,  # Give it enough iterations to reach the true minimum
+                        "maxfun": 10000,
+                    }
+                    )
+            #remeber that the gradient of with respect to each contol parameter scales as 1/d so goes to 0
+    finally:  
+        Tools.append_rows_to_csv(
+                filepath=history_csv,
+                fieldnames=["run_id", "Nqubits", "step", "infideility"],
+                rows=history,
+            )
+    #saving the end x terms and first middle and end z terms
+
 
     resultFinalTime = result.x[-1]
     resultflastpulses = result.x[0:num_controls*NumBins]
-    finalinitalstate = result.x[num_controls*NumBins:-1]
+    #finalinitalstate = result.x[num_controls*NumBins:-1]
     optimized_pulses = resultflastpulses.reshape((NumBins, num_controls))
     final_infidelity = result.fun
-    finalTimestep = resultFinalTime/NumBins
+    timeaxis = (np.arange(NumBins) + 0.5) * (resultFinalTime / NumBins)*(1/(2*pi))
 
+    summary_row = {
+            "run_id": run_id,
+            "num_qubits": Nqubits,
+            "success": result.success,
+            "Message": result.message,
+            "iterations": result.nit,
+            "Max gradient component:": np.max(np.abs(result.jac)),
+            "final_infidelity": final_infidelity,
+            "total_final_time": resultFinalTime,
+            "first_X_label": controlAlgebra_list[-1].to_label(),
+            "last_X_label": controlAlgebra_list[-2].to_label(),
+            "first_Z_label": controlAlgebra_list[0],
+            "middle_Z_label": controlAlgebra_list[Nqubits//2].to_label(),
+            "last_Z_label": controlAlgebra_list[-3].to_label(),
+        }
+    Tools.append_rows_to_csv(
+            filepath=summary_csv,
+            fieldnames=list(summary_row.keys()),
+            rows=[summary_row],
+        )
 
+    controlrows = [{
+            "run_id": run_id,
+            "num_qubits": Nqubits,
+            "gt/2pi": timeaxis[b],
+            "w_1(t)/g": optimized_pulses[b, -1],
+            "w_2(t)/g": optimized_pulses[b, -2],
+            "f_1(t)/g": optimized_pulses[b, 0],
+            "f_N/2(t)/g": optimized_pulses[b, Nqubits//2],
+            "f_N(t)/g": optimized_pulses[b, -3]
+
+    } for b in range(len(timeaxis))]
+
+    Tools.append_rows_to_csv(
+            filepath=control_csv,
+            fieldnames=list(controlrows[0].keys()),
+            rows=controlrows
+        )
+
+    print("Done: ",Nqubits)
     #caulting the ground state 
+    #finalTimestep = resultFinalTime/NumBins
     #stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
     #print("stateinfil:", stateinfil)
-
-    print("FinalTime:",resultFinalTime )
     #print(finalinitalstate)
-    timeaxis = (np.arange(NumBins) + 0.5) * (resultFinalTime / NumBins)*(1/(2*pi))
-    print(timeaxis)
-    plt.plot(timeaxis,optimized_pulses[:, 1], label = controlAlgebra_list[1].to_label())
-    plt.plot(timeaxis,optimized_pulses[:, 0], label = controlAlgebra_list[0].to_label())
-    plt.plot(timeaxis,optimized_pulses[:, 2], label = controlAlgebra_list[2].to_label())
-    plt.plot(timeaxis,optimized_pulses[:, 3], label = controlAlgebra_list[3].to_label())
-    plt.ylabel("f(t)/g")
-    plt.xlabel("gt/2pi") # tau=2pi/g
-    plt.legend()
-    plt.show()
 
-
-    plt.plot(timeaxis,optimized_pulses[:, -1], label = controlAlgebra_list[-1].to_label())
-    plt.plot(timeaxis,optimized_pulses[:, -2], label = controlAlgebra_list[-2].to_label())
-    plt.legend()
-    plt.show()
-
-
-    plt.show()
-    print("opinfil:", final_infidelity)
 
 
 if __name__ == "__main__":

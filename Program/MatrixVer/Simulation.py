@@ -122,7 +122,7 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
     #creating 0 matrix for gradient of every control at every time step
     num_controls = len(Kcontrol)
     grad = np.zeros((steps, num_controls))
-    denom = np.linalg.norm(forwardprop[0]) * np.linalg.norm(backwardprop[-1])
+    denom = np.linalg.norm(forwardprop[-1]) * np.linalg.norm(backwardprop[-1])
     grad_dt = 0
     for l in range(steps):
 
@@ -189,6 +189,7 @@ def initGradientCalc(a_final, a_target, control_pulses, dt, Kdrift, Kcontrol, ca
 def compute_infidelity(a_final, a_target):
 
     norm_target_sq = np.linalg.norm(a_final) * np.linalg.norm(a_target)
+
     #cehck for 0 vector
     if norm_target_sq == 0:
         return 1.0
@@ -206,7 +207,6 @@ def optimizationloop(falt_pulses, a_init, a_target, Kdrift, Kcontrol, Numbins, n
 
     #forward propogate according to our new or inital pulses
     forwardsprop = propagate_operator_sparse(a_init, current_pulses, timestep, Kdrift, Kcontrol)
-
     #calculate the infedility of our function
     current_infidelity = compute_infidelity(forwardsprop[-1], a_target)
 

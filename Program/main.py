@@ -10,8 +10,6 @@ import Tools.Tools as Tools
 import MatrixVer.DLA_Cartan_Strcture as dla
 import MatrixVer.Simulation as Simulation 
 
-from scipy.optimize import check_grad
-
 # Assuming you already have: a_init, a_target, dt, Kdrift, Kcontrol, steps, num_controls
 # and initial_pulses (your 1D starting array for minimize)
 
@@ -55,20 +53,23 @@ def main():
 
     # 2. Smooth, low-frequency envelopes on the two end X controls (no bin-to-bin jitter)
     # Uses a broad half-sine + gentle ramp with random signs/amplitudes around ~0.25
-    amp_1 = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
-    amp_n = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
+    #amp_1 = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
+    #amp_n = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
 
-    initial_pulses[:, -2] = amp_1 * np.sin(t_grid) + 0.15 * np.sin(2 * t_grid)
-    initial_pulses[:, -1] = amp_n * np.sin(t_grid) - 0.15 * np.sin(2 * t_grid)
+    #initial_pulses[:, -2] = amp_1 * np.sin(t_grid) + 0.15 * np.sin(2 * t_grid)
+    #initial_pulses[:, -1] = amp_n * np.sin(t_grid) - 0.15 * np.sin(2 * t_grid)
     #CHANGING THIS MAKES IT NOISE AS IF TOO HIGH RAPID QBIT DIRVING OCCURS INSTANTLY
     flat_initial_guess = initial_pulses.flatten()
-
     #adding in totaltime to the end of initalgueeses for scipy minmise
     totalInitalGuesses = np.append(flat_initial_guess, TotalTime)
 
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
     StratingVector = Tools.vectorMaker(Config.StartingVectorTerms,Config.StartingVectorcoeff, pauliLiearray, index_map)
+    StratingVector = StratingVector/np.linalg.norm(StratingVector)
+
     TargetVector = Tools.vectorMaker(Config.TargetSets[Targetop],Config.TargetCoeffs[Targetop],pauliLiearray, index_map)
+    TargetVector = TargetVector/np.linalg.norm(TargetVector)
+
     #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
 
     num_controls = len(controlAlgebra_list)
@@ -127,9 +128,10 @@ def main():
     plt.show()
 
 
+    plt.plot(timeaxis,optimized_pulses[:, -3], label = controlAlgebra_list[-3].to_label())
     plt.plot(timeaxis,optimized_pulses[:, -2], label = controlAlgebra_list[-2].to_label())
-    plt.plot(timeaxis,optimized_pulses[:, -1], label = controlAlgebra_list[-1].to_label())
     plt.legend()
+    plt.show()
 
 
     plt.show()

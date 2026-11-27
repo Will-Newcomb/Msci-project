@@ -3,13 +3,13 @@ import Tools.Tools as Tools
 from math import pi
 
 #System properties
-activeSystem = "linearSpinChain"
-NQubits=35
-Target = "GHZ"
+activeSystem = "SplitChain"
+NQubits=30
+Target = "SplitChain"
 
 #next set of evolution properties
 TotalTime = NQubits*pi*0.5
-NumBins = 20*NQubits
+NumBins = 10*NQubits
 
 
 #LinearSpinChainProperties
@@ -23,28 +23,35 @@ driftCoeff=1
 StartingVectorTerms = Tools.linearTerms(NQubits,singleControlType)
 StartingVectorcoeff = np.ones(NQubits)
 
-TargetVectorTerms = Tools.interactionTerms(NQubits, interactionType) + ["Z"*NQubits]
-TargetVectorCoeff = -np.ones(NQubits)
+
+
+interactionTerm = Tools.interactionTerms(NQubits, interactionType)
+del(interactionTerm[len(interactionTerm) // 2])
 
 
 #Sets of different system artichetures
 driftSets = {
-    "linearSpinChain": Tools.interactionTerms(NQubits, interactionType)
+    "linearSpinChain": Tools.interactionTerms(NQubits, interactionType),
+    "SplitChain": interactionTerm
 }
 
 controlSets = {
-    "linearSpinChain": Tools.linearTerms(NQubits,singleControlType)+["I"*(NQubits-1)+endChainType]+[endChainType+"I"*(NQubits-1)]
+    "linearSpinChain": Tools.linearTerms(NQubits,singleControlType)+["I"*(NQubits-1)+endChainType]+[endChainType+"I"*(NQubits-1)],
+    "SplitChain": Tools.linearTerms(NQubits,singleControlType)+["I"*(NQubits-1)+endChainType]+[endChainType+"I"*(NQubits-1)]+["I"*((NQubits//2)-1)+endChainType+"I"*((NQubits//2))]+["I"*((NQubits//2))+endChainType+"I"*((NQubits//2)-1)]
 }
 
 
 left, right = Tools.clusterEndterms(NQubits, singleControlType, endChainType)
 
 TargetSets = {"Cluster": Tools.ClusterTriterm(NQubits,endChainType, singleControlType)+left+right,
-               "GHZ":Tools.interactionTerms(NQubits, interactionType) + ["Z"*NQubits]
+               "GHZ":Tools.interactionTerms(NQubits, interactionType) + ["Z"*NQubits],
+               "SplitChain": interactionTerm + ["I"*(NQubits//2)+"Z"*(NQubits//2)]  + ["Z"*(NQubits//2)+"I"*(NQubits//2)]
 }
-#"SplitChain":[Tools.interactionTerms(NQubits/2, interactionType) + ["Z"*NQubits/2],Tools.interactionTerms(NQubits/2, interactionType) + ["Z"*NQubits/2]]
+
+#split chain only works for even numbers!!
 TargetCoeffs = {"Cluster": np.ones(NQubits),
-                 "GHZ": -np.ones(NQubits)
+                 "GHZ": -np.ones(NQubits),
+                 "SplitChain": -np.ones(NQubits)
 }
 
 #"SplitChain": [-np.ones(NQubits/2),-np.ones(NQubits/2)]

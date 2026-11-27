@@ -197,11 +197,15 @@ def compute_infidelity(a_final, a_target):
     return 1.0 - (np.dot(a_final, a_target) / norm_target_sq)
 
 
-def optimizationloop(falt_pulses, a_init, a_target, Kdrift, Kcontrol, Numbins, num_controls):
+def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_controls, cartan_indices, config):
     #scipy only takes flat pulses so have to remake them into 2d array for our functions
-    totalTime = falt_pulses[-1]
-    flatPulses = falt_pulses[0:-1]
+    pulseslength = Numbins*num_controls
 
+    totalTime = falt_pulses[-1]
+    a_init = falt_pulses[pulseslength:-1]    
+    flatPulses = falt_pulses[0:pulseslength]
+
+    a_init = a_init/np.linalg.norm(a_init)
     timestep = totalTime/Numbins
     current_pulses = flatPulses.reshape((Numbins, num_controls))
 
@@ -217,12 +221,17 @@ def optimizationloop(falt_pulses, a_init, a_target, Kdrift, Kcontrol, Numbins, n
     grad_2d, totalTimeGrad = gradientCalc(timestep, Kdrift, Kcontrol, forwardsprop, backwardprop, current_pulses, Numbins)
     grad_2d = grad_2d.flatten()
 
+    #calculate the gradient fro the inital state vector
+    InitGrad = np.zeros(len(a_init))
+    if config is True:
+        InitGrad[cartan_indices] = initGradientCalc(forwardsprop[-1], a_target, current_pulses, timestep, Kdrift, Kcontrol, cartan_indices)
+        
 
-    totalGrad = np.append(grad_2d, totalTimeGrad)
 
-    #Calculate gradient with respect to total time
+    #create the total flat gradient vector
+    totalGrad = np.append(grad_2d, InitGrad)
+    totalGrad = np.append(totalGrad, totalTimeGrad)
 
-    #have to flattern gradient again for scipy
     return current_infidelity, totalGrad
 
 

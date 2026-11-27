@@ -20,6 +20,7 @@ def main():
     activeSystem = Config.activeSystem
     DriftCoeff = Config.driftCoeff
     Targetop = Config.Target
+    config = Config.inital
 
     # Generate control excluding drift terms
     controlAlgebra_dict = {i: Pauli(i) for i in Config.controlSets[activeSystem]}
@@ -44,28 +45,19 @@ def main():
     kDrift = Simulation.DriftK(K_drift_matrices,DriftCoeff)
     #kDrift = sum(K_drift_matrices) * DriftCoeff
 
-    #create the inital 2d guess array for the basis elemnts of the K matrix ie arrys of guessed values for d time steps
-    #arrays of size steps and then one value for eahc contorl element
-    t_grid = np.linspace(0, pi, NumBins)
-
-    # 1. Tiny noise on bulk Z controls just to break symmetry
-    initial_pulses = np.random.uniform(-0.02, 0.02, size=(NumBins, len(controlAlgebra_list)))
-
-    # 2. Smooth, low-frequency envelopes on the two end X controls (no bin-to-bin jitter)
-    # Uses a broad half-sine + gentle ramp with random signs/amplitudes around ~0.25
-    #amp_1 = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
-    #amp_n = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
-
-    #initial_pulses[:, -2] = amp_1 * np.sin(t_grid) + 0.15 * np.sin(2 * t_grid)
-    #initial_pulses[:, -1] = amp_n * np.sin(t_grid) - 0.15 * np.sin(2 * t_grid)
-    #CHANGING THIS MAKES IT NOISE AS IF TOO HIGH RAPID QBIT DIRVING OCCURS INSTANTLY
-    flat_initial_guess = initial_pulses.flatten()
-    #adding in totaltime to the end of initalgueeses for scipy minmise
-    totalInitalGuesses = np.append(flat_initial_guess, TotalTime)
-
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
-    StratingVector = Tools.vectorMaker(Config.StartingVectorTerms,Config.StartingVectorcoeff, pauliLiearray, index_map)
-    StratingVector = StratingVector/np.linalg.norm(StratingVector)
+
+
+
+    if config is True:
+        StratingVector = Tools.vectorMaker(Config.CartanSets[activeSystem],np.random.uniform(-0.1,0.1, len(Config.CartanSets[activeSystem])), pauliLiearray, index_map)
+        StratingVector = StratingVector/np.linalg.norm(StratingVector)
+        #print(StratingVector)
+    else:
+        StratingVector = Tools.vectorMaker(Config.StartingVectorTerms,Config.StartingVectorcoeff, pauliLiearray, index_map)
+        StratingVector = StratingVector/np.linalg.norm(StratingVector)
+
+
 
     TargetVector = Tools.vectorMaker(Config.TargetSets[Targetop],Config.TargetCoeffs[Targetop],pauliLiearray, index_map)
     TargetVector = TargetVector/np.linalg.norm(TargetVector)
@@ -75,7 +67,17 @@ def main():
     num_controls = len(controlAlgebra_list)
     target_infidelity = 1e-6
 
-    with tqdm(total=1000, desc="Optimizing", unit="iter") as pbar:
+
+    initial_pulses = np.random.uniform(-0.02, 0.02, size=(NumBins, len(controlAlgebra_list)))
+    flat_initial_guess = initial_pulses.flatten()
+
+    totalInitalGuesses = np.append(flat_initial_guess, StratingVector)
+    totalInitalGuesses = np.append(totalInitalGuesses, TotalTime)
+
+    cartanset = Config.CartanSets[activeSystem]
+    cartanidx = np.array([index_map[term] for term in cartanset])
+
+    with tqdm(total=200, desc="Optimizing", unit="iter") as pbar:
 
         def stop_callback(intermediate_result):
             infidelity = intermediate_result.fun
@@ -88,14 +90,14 @@ def main():
         result = minimize(
             fun=Simulation.optimizationloop,
             x0=totalInitalGuesses,
-            args=(StratingVector, TargetVector, kDrift, K_control_matrices, NumBins, num_controls),
+            args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, config),
             method='L-BFGS-B',
             jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
             callback=stop_callback,
             options={
                     "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                     "ftol": 1e-14,  # Lowered from default 2.22e-9
-                    "maxiter": 6000,  # Give it enough iterations to reach the true minimum
+                    "maxiter": 300,  # Give it enough iterations to reach the true minimum
                     "maxfun": 10000,
                 }
                 )
@@ -106,7 +108,8 @@ def main():
     print("Max gradient component:", np.max(np.abs(result.jac)))
 
     resultFinalTime = result.x[-1]
-    resultflastpulses = result.x[0:-1]
+    resultflastpulses = result.x[0:num_controls*NumBins]
+    finalinitalstate = result.x[num_controls*NumBins:-1]
     optimized_pulses = resultflastpulses.reshape((NumBins, num_controls))
     final_infidelity = result.fun
     finalTimestep = resultFinalTime/NumBins
@@ -117,18 +120,20 @@ def main():
     #print("stateinfil:", stateinfil)
 
     print("FinalTime:",resultFinalTime )
-    timeaxis = (np.arange(NumBins) + 0.5) * resultFinalTime / (NumBins * 2 * np.pi)
+    #print(finalinitalstate)
+    timeaxis = (np.arange(NumBins) + 0.5) * (resultFinalTime / NumBins)*(1/(2*pi))
+    print(timeaxis)
     plt.plot(timeaxis,optimized_pulses[:, 1], label = controlAlgebra_list[1].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 0], label = controlAlgebra_list[0].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 2], label = controlAlgebra_list[2].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 3], label = controlAlgebra_list[3].to_label())
     plt.ylabel("f(t)/g")
-    plt.xlabel("T/tau") # tau=2pi/g
+    plt.xlabel("gt/2pi") # tau=2pi/g
     plt.legend()
     plt.show()
 
 
-    plt.plot(timeaxis,optimized_pulses[:, -3], label = controlAlgebra_list[-3].to_label())
+    plt.plot(timeaxis,optimized_pulses[:, -1], label = controlAlgebra_list[-1].to_label())
     plt.plot(timeaxis,optimized_pulses[:, -2], label = controlAlgebra_list[-2].to_label())
     plt.legend()
     plt.show()

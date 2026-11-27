@@ -3,9 +3,10 @@ import Tools.Tools as Tools
 from math import pi
 
 #System properties
-activeSystem = "SplitChain"
-NQubits=30
-Target = "SplitChain"
+activeSystem = "linearSpinChain"
+NQubits=8
+Target = "GHZ"
+inital= False
 
 #next set of evolution properties
 TotalTime = NQubits*pi*0.5
@@ -25,6 +26,11 @@ StartingVectorcoeff = np.ones(NQubits)
 
 
 
+
+
+
+
+
 interactionTerm = Tools.interactionTerms(NQubits, interactionType)
 del(interactionTerm[len(interactionTerm) // 2])
 
@@ -41,19 +47,25 @@ controlSets = {
 }
 
 
+CartanSets = {
+    "linearSpinChain": Tools.linearTerms(NQubits,singleControlType)+["Z"*NQubits]
+}
+
 left, right = Tools.clusterEndterms(NQubits, singleControlType, endChainType)
 
 TargetSets = {"Cluster": Tools.ClusterTriterm(NQubits,endChainType, singleControlType)+left+right,
                "GHZ":Tools.interactionTerms(NQubits, interactionType) + ["Z"*NQubits],
-               "SplitChain": interactionTerm + ["I"*(NQubits//2)+"Z"*(NQubits//2)]  + ["Z"*(NQubits//2)+"I"*(NQubits//2)]
+               "SplitChain": interactionTerm + ["I"*(NQubits//2)+"Z"*(NQubits//2)]  + ["Z"*(NQubits//2)+"I"*(NQubits//2)],
+               "GOAL": Tools.interactionTerms(NQubits, interactionType)
+
 }
+
+
 
 #split chain only works for even numbers!!
 TargetCoeffs = {"Cluster": np.ones(NQubits),
                  "GHZ": -np.ones(NQubits),
-                 "SplitChain": -np.ones(NQubits)
+                 "SplitChain": -np.ones(NQubits),
+                 "GOAL": np.random.uniform(-1,1,(NQubits-1))
 }
-
-#"SplitChain": [-np.ones(NQubits/2),-np.ones(NQubits/2)]
-
 

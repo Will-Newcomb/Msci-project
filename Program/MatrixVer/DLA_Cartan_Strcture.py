@@ -78,6 +78,8 @@ def cartanDecomp(lieAlgebra):
     return even_y_terms, odd_y_terms
 
 
-
+#maybe write this to do it genrally 
+def MaximalAlbenain():
+    return
 
 

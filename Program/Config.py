@@ -4,21 +4,13 @@ from math import pi
 
 #System properties
 activeSystem = "linearSpinChain"
-NQubits=4
+NQubits=35
 Target = "GHZ"
 
-#Evolution properties
-Timestep = 0.05
-Steps = 500
-
 #next set of evolution properties
-TotalTime = NQubits*pi*2
+TotalTime = NQubits*pi*0.5
 NumBins = 20*NQubits
-#3300 and 34 qbits
 
-
-#TotalTime = 60
-#NumBins = 350
 
 #LinearSpinChainProperties
 singleControlType = "Z"

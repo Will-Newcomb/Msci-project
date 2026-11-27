@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 from scipy.optimize import minimize
 from qiskit.quantum_info import Pauli
 from tqdm import tqdm
+from math import pi
 
 import Config
 import Tools.Tools as Tools
@@ -47,8 +48,19 @@ def main():
 
     #create the inital 2d guess array for the basis elemnts of the K matrix ie arrys of guessed values for d time steps
     #arrays of size steps and then one value for eahc contorl element
-    initial_pulses = np.random.uniform(-0.01, 0.01, size=(NumBins, len(controlAlgebra_list)))
-    #WHY DOES CHAHNGING TO 1 MAKE IT NOISE
+    t_grid = np.linspace(0, pi, NumBins)
+
+    # 1. Tiny noise on bulk Z controls just to break symmetry
+    initial_pulses = np.random.uniform(-0.02, 0.02, size=(NumBins, len(controlAlgebra_list)))
+
+    # 2. Smooth, low-frequency envelopes on the two end X controls (no bin-to-bin jitter)
+    # Uses a broad half-sine + gentle ramp with random signs/amplitudes around ~0.25
+    amp_1 = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
+    amp_n = np.random.choice([-1, 1]) * np.random.uniform(0.2, 0.35)
+
+    initial_pulses[:, -2] = amp_1 * np.sin(t_grid) + 0.15 * np.sin(2 * t_grid)
+    initial_pulses[:, -1] = amp_n * np.sin(t_grid) - 0.15 * np.sin(2 * t_grid)
+    #CHANGING THIS MAKES IT NOISE AS IF TOO HIGH RAPID QBIT DIRVING OCCURS INSTANTLY
     flat_initial_guess = initial_pulses.flatten()
 
     #adding in totaltime to the end of initalgueeses for scipy minmise
@@ -60,17 +72,17 @@ def main():
     #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
 
     num_controls = len(controlAlgebra_list)
-    target_infidelity = 1e-10
+    target_infidelity = 1e-6
 
-    with tqdm(total=300, desc="Optimizing", unit="iter") as pbar:
+    with tqdm(total=1000, desc="Optimizing", unit="iter") as pbar:
 
         def stop_callback(intermediate_result):
             infidelity = intermediate_result.fun
             pbar.set_postfix(infidelity=f"{infidelity:.3e}")
             pbar.update(1)
 
-            #if infidelity <= target_infidelity:
-                #raise StopIteration
+            if infidelity <= target_infidelity:
+                raise StopIteration
 
         result = minimize(
             fun=Simulation.optimizationloop,
@@ -82,7 +94,7 @@ def main():
             options={
                     "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                     "ftol": 1e-14,  # Lowered from default 2.22e-9
-                    "maxiter": 300,  # Give it enough iterations to reach the true minimum
+                    "maxiter": 6000,  # Give it enough iterations to reach the true minimum
                     "maxfun": 10000,
                 }
                 )
@@ -100,21 +112,23 @@ def main():
 
 
     #caulting the ground state 
-    stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
-    print("stateinfil:", stateinfil)
+    #stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
+    #print("stateinfil:", stateinfil)
 
     print("FinalTime:",resultFinalTime )
-    timeaxis = (np.arange(NumBins) + 0.5) * resultFinalTime/NumBins
+    timeaxis = (np.arange(NumBins) + 0.5) * resultFinalTime / (NumBins * 2 * np.pi)
     plt.plot(timeaxis,optimized_pulses[:, 1], label = controlAlgebra_list[1].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 0], label = controlAlgebra_list[0].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 2], label = controlAlgebra_list[2].to_label())
     plt.plot(timeaxis,optimized_pulses[:, 3], label = controlAlgebra_list[3].to_label())
+    plt.ylabel("f(t)/g")
+    plt.xlabel("T/tau") # tau=2pi/g
     plt.legend()
     plt.show()
 
 
-    plt.plot(timeaxis,optimized_pulses[:, 4], label = controlAlgebra_list[4].to_label())
-    plt.plot(timeaxis,optimized_pulses[:, 5], label = controlAlgebra_list[5].to_label())
+    plt.plot(timeaxis,optimized_pulses[:, -2], label = controlAlgebra_list[-2].to_label())
+    plt.plot(timeaxis,optimized_pulses[:, -1], label = controlAlgebra_list[-1].to_label())
     plt.legend()
 
 

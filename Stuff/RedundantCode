@@ -322,3 +322,128 @@ def propagate_step_rk4_matrix_free(A_t, H_drift, H_control_list, control_coeffs,
 
     plt.show()
     print("opinfil:", final_infidelity)
+
+    
+from scipy.linalg import expm
+from scipy.optimize import check_grad
+from qiskit.quantum_info import SparsePauliOp
+import numpy as np
+from scipy.linalg import expm
+from scipy.optimize import approx_fprime
+from qiskit.quantum_info import Pauli, SparsePauliOp
+
+import Config as cfg
+import Tools.Tools as Tools
+import MatrixVer.DLA_Cartan_Strcture as dla
+import MatrixVer.Simulation as Simulation
+
+
+def test_conventions(Nqubits=3):
+    Config = cfg.get_config(Nqubits)
+    activeSystem = Config.activeSystem
+    DriftCoeff = Config.driftCoeff
+    Targetop = Config.Target
+
+    # 1. Build Lie algebra & structure constants
+    controlAlgebra_dict = {i: Pauli(i) for i in Config.controlSets[activeSystem]}
+    controlAlgebra_list = list(controlAlgebra_dict.values())
+
+    DriftAlgebra_dict = {i: Pauli(i) for i in Config.driftSets[activeSystem]}
+    DriftAlgebra_list = list(DriftAlgebra_dict.values())
+
+    full_algebra_dict = {**DriftAlgebra_dict, **controlAlgebra_dict}
+    lieAlgebradict = dla.DLA(full_algebra_dict)
+    index_map, pauliLiearray = dla.convert(lieAlgebradict)
+
+    expected_d = 2 * Nqubits**2 + 3 * Nqubits + 1
+    assert len(pauliLiearray) == expected_d, (
+        f"Expected {expected_d} basis elements, got {len(pauliLiearray)}"
+    )
+
+    K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
+    K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
+    kDrift = Simulation.DriftK(K_drift_matrices, DriftCoeff)
+
+    # 2. Test A: Full 2^N x 2^N operator evolution vs Lie-algebra propagation
+    rng = np.random.default_rng(42)
+    num_bins = 100
+    total_time = 2.0
+    dt = total_time / num_bins
+    num_controls = len(controlAlgebra_list)
+
+    pulses = rng.uniform(-1.0, 1.0, size=(num_bins, num_controls))
+    a_0 = rng.uniform(-1.0, 1.0, size=len(pauliLiearray))
+    a_0 /= np.linalg.norm(a_0)
+
+    a_final_lie = Simulation.propagate_operator_sparse(
+        a_0, pulses, dt, kDrift, K_control_matrices
+    )[-1]
+    K_final_lie = SparsePauliOp(pauliLiearray, a_final_lie).to_matrix()
+
+    K_0_mat = SparsePauliOp(pauliLiearray, a_0).to_matrix()
+    H_drift_mat = SparsePauliOp(
+        DriftAlgebra_list, coeffs=np.ones(len(DriftAlgebra_list)) * DriftCoeff
+    ).to_matrix()
+    H_ctrl_mats = [SparsePauliOp(term).to_matrix() for term in controlAlgebra_list]
+
+    U_plus = np.eye(2**Nqubits, dtype=complex)   # Evolves under +H(t): exp(-i H dt)
+    U_minus = np.eye(2**Nqubits, dtype=complex)  # Evolves under -H(t): exp(+i H dt)
+    for coeffs in pulses:
+        H_step = H_drift_mat + sum(c * H_c for c, H_c in zip(coeffs, H_ctrl_mats))
+        U_plus = expm(-1j * dt * H_step) @ U_plus
+        U_minus = expm(+1j * dt * H_step) @ U_minus
+
+    err_plus_H = np.max(np.abs(K_final_lie - (U_plus @ K_0_mat @ U_plus.conj().T)))
+    err_minus_H = np.max(np.abs(K_final_lie - (U_minus @ K_0_mat @ U_minus.conj().T)))
+
+    print(f"Lie algebra size d = {len(pauliLiearray)} (matches 2n^2 + 3n + 1)")
+    print(f"Operator error vs +H(t): {err_plus_H:.3e}  <-- should be ~1e-15")
+    print(f"Operator error vs -H(t): {err_minus_H:.3e}")
+
+    # 3. Test B: Active-parameter gradient check (pulses, Cartan c_j, totalTime)
+    TargetVector = Tools.vectorMaker(
+        Config.TargetSets[Targetop], Config.TargetCoeffs[Targetop], pauliLiearray, index_map
+    )
+    TargetVector /= np.linalg.norm(TargetVector)
+
+    cartanset = Config.CartanSets[activeSystem]
+    cartanidx = np.array([index_map[term] for term in cartanset])
+
+    # Intentionally unnormalized initial state to verify norm chain-rule handling
+    a_init_test = np.zeros(len(pauliLiearray))
+    a_init_test[cartanidx] = rng.uniform(-2.5, 2.5, size=len(cartanidx))
+
+    x0 = np.concatenate([pulses.flatten(), a_init_test, [total_time]])
+
+    f = lambda x: Simulation.optimizationloop(
+        x, TargetVector, kDrift, K_control_matrices, num_bins, num_controls, cartanidx, True
+    )[0]
+    g = lambda x: Simulation.optimizationloop(
+        x, TargetVector, kDrift, K_control_matrices, num_bins, num_controls, cartanidx, True
+    )[1]
+
+    grad_ana = g(x0)
+    grad_num = approx_fprime(x0, f, 1e-8)
+
+    pulse_slice = slice(0, num_bins * num_controls)
+    cartan_indices_in_x = num_bins * num_controls + cartanidx
+
+    err_pulses = np.max(np.abs(grad_ana[pulse_slice] - grad_num[pulse_slice]))
+    err_cartan = np.max(np.abs(grad_ana[cartan_indices_in_x] - grad_num[cartan_indices_in_x]))
+    err_time = np.abs(grad_ana[-1] - grad_num[-1])
+
+    active_idx = np.concatenate([
+        np.arange(num_bins * num_controls),
+        cartan_indices_in_x,
+        [len(x0) - 1],
+    ])
+    err_total = np.linalg.norm(grad_ana[active_idx] - grad_num[active_idx])
+
+    print(f"Pulse grad max error:    {err_pulses:.3e}")
+    print(f"Cartan c_j max error:    {err_cartan:.3e}")
+    print(f"Total time grad error:   {err_time:.3e}")
+    print(f"Active L2 grad error:    {err_total:.3e}  <-- should be ~1e-7 to 1e-8")
+
+
+if __name__ == "__main__":
+    test_conventions(Nqubits=3)

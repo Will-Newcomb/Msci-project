@@ -205,12 +205,17 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
     a_init = falt_pulses[pulseslength:-1]    
     flatPulses = falt_pulses[0:pulseslength]
 
-    a_init = a_init/np.linalg.norm(a_init)
+    norm=np.linalg.norm(a_init)
+    a_init = a_init/norm
     timestep = totalTime/Numbins
     current_pulses = flatPulses.reshape((Numbins, num_controls))
 
     #forward propogate according to our new or inital pulses
     forwardsprop = propagate_operator_sparse(a_init, current_pulses, timestep, Kdrift, Kcontrol)
+
+    #for saving the propogated state for analysis
+    optimizationloop.last_x = falt_pulses
+    optimizationloop.final_state = forwardsprop[-1]
     #calculate the infedility of our function
     current_infidelity = compute_infidelity(forwardsprop[-1], a_target)
 
@@ -224,7 +229,7 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
     #calculate the gradient fro the inital state vector
     InitGrad = np.zeros(len(a_init))
     if config is True:
-        InitGrad[cartan_indices] = initGradientCalc(forwardsprop[-1], a_target, current_pulses, timestep, Kdrift, Kcontrol, cartan_indices)
+        InitGrad[cartan_indices] = initGradientCalc(forwardsprop[-1], a_target, current_pulses, timestep, Kdrift, Kcontrol, cartan_indices)/norm
         
 
 
@@ -239,12 +244,14 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
 
 
 
-def GroundState(Vec, pauli_strings):
+
+
+def GroundState(Vec, pauli_strings, num):
     AInit = SparsePauliOp(pauli_strings, Vec)
     AInit = AInit.to_matrix(sparse=True)
-    initalEValues, initalEVectors = eigsh(AInit, k=1, which='SA')
+    initalEValues, initalEVectors = eigsh(AInit, k=num, which='SA')
 
-    return  initalEVectors[:,0]
+    return  initalEValues, initalEVectors[:,0]
 
 def GSinfil(Final, Target):
     overlap = np.vdot(Target, Final)
@@ -252,8 +259,8 @@ def GSinfil(Final, Target):
 
 def compute_ground_state_infidelity_dla(controlPulses, a_int_vec, a_target_vec, pauli_strings, HDrift, Hcontrol, dt, g):
 
-    gsInital = GroundState(a_int_vec, pauli_strings)
-    gsTarget = GroundState(a_target_vec, pauli_strings)
+    _, gsInital = GroundState(a_int_vec, pauli_strings, 1)
+    _, gsTarget = GroundState(a_target_vec, pauli_strings, 1)
 
 
     #have to make them into sparce matrices as the propogation uses this might be able to use m y pauli version?
@@ -264,4 +271,15 @@ def compute_ground_state_infidelity_dla(controlPulses, a_int_vec, a_target_vec, 
 
     state_infidelity = GSinfil(gsFinal, gsTarget)
     return state_infidelity
+
+
+def CompareSprectrum(a_int_vec, a_target_vec, pauli_strings, Nqubits):
+
+    eValsInital, _ = GroundState(a_int_vec, pauli_strings, Nqubits-1)
+    eValsTarget, _ = GroundState(a_target_vec, pauli_strings, Nqubits-1)
+    return np.allclose(np.sort(eValsInital),np.sort(eValsTarget), rtol = 1e-3)
+
+
+
+
 

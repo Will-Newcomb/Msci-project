@@ -60,8 +60,8 @@ def get_structure_constant(DLA, ControlTerm, indexmap):
     phases = CommuteProduct.phase
     #sets all others to 0 follwed by setting specifc values
     vals = np.zeros(len(CommuteProduct))
-    vals[phases == 1] = -2.0
-    vals[phases == 3] = 2.0
+    vals[phases == 1] = 2.0
+    vals[phases == 3] = -2.0
 
 
     # 4. Map results to matrix coordinates

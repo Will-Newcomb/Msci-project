@@ -3,15 +3,17 @@ import Tools.Tools as Tools
 from math import pi
 from types import SimpleNamespace
 
-def get_config(NQubits):
+def get_config(NQubits,time,extra):
     #System properties
     activeSystem = "linearSpinChain"
-    Target = "Cluster"
-    inital= False
+    Target = "GOAL"
+    inital= True
+    Timeopt = False
 
     #next set of evolution properties
-    TotalTime = NQubits*pi*0.5*1.4
-    NumBins = 14*NQubits
+    TotalTime = time
+    #NQubits*pi*0.5*1.4
+    NumBins = 100*NQubits
 
 
     #LinearSpinChainProperties
@@ -59,9 +61,12 @@ def get_config(NQubits):
 
 
     #split chain only works for even numbers!!
+
+    Extra = Tools.energygapcoeff(NQubits,extra)
+
     TargetCoeffs = {"Cluster": np.ones(NQubits),
                     "GHZ": -np.ones(NQubits),
                     "SplitChain": -np.ones(NQubits),
-                    "GOAL": np.random.uniform(-1,1,(NQubits-1))
+                    "GOAL": np.append(np.ones(NQubits-2),[Extra])
     }
     return SimpleNamespace(**locals())

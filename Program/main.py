@@ -16,8 +16,8 @@ import MatrixVer.Simulation as Simulation
 # and initial_pulses (your 1D starting array for minimize)
 
 
-def main(Nqubits):
-    Config = cfg.get_config(Nqubits)
+def main(Nqubits,time, gap):
+    Config = cfg.get_config(Nqubits,time, gap)
     TotalTime = Config.TotalTime
     NumBins = Config.NumBins
     activeSystem = Config.activeSystem
@@ -52,7 +52,6 @@ def main(Nqubits):
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
 
 
-
     if configint is True:
         StratingVector = Tools.vectorMaker(Config.CartanSets[activeSystem],np.random.uniform(-0.1,0.1, len(Config.CartanSets[activeSystem])), pauliLiearray, index_map)
         StratingVector = StratingVector/np.linalg.norm(StratingVector)
@@ -64,7 +63,6 @@ def main(Nqubits):
 
     TargetVector = Tools.vectorMaker(Config.TargetSets[Targetop],Config.TargetCoeffs[Targetop],pauliLiearray, index_map)
     TargetVector = TargetVector/np.linalg.norm(TargetVector)
-
     #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
 
     num_controls = len(controlAlgebra_list)
@@ -89,7 +87,6 @@ def main(Nqubits):
     history_csv = f"optimization_history_{file_tag}.csv"
     summary_csv = f"optimization_summary_{file_tag}.csv"
     control_csv = f"optimization_control_{file_tag}.csv"
-
     try:
         with tqdm(total=3500, desc="Optimizing", unit="iter") as pbar:
 
@@ -126,14 +123,14 @@ def main(Nqubits):
             result = minimize(
                 fun=Simulation.optimizationloop,
                 x0=totalInitalGuesses,
-                args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, configint),
+                args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, configint, Config.Timeopt),
                 method='L-BFGS-B',
                 jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
                 callback=stop_callback,
                 options={
                         "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                         "ftol": 1e-14,  # Lowered from default 2.22e-9
-                        "maxiter": 7500,  # Give it enough iterations to reach the true minimum
+                        "maxiter": 1000,  # Give it enough iterations to reach the true minimum
                         "maxfun": 10000,
                     }
                     )
@@ -152,7 +149,7 @@ def main(Nqubits):
     timeaxis = (np.arange(NumBins) + 0.5) * (resultFinalTime / NumBins)*(1/(2*pi))
 
     if Nqubits<=12:
-        match = Simulation.CompareSprectrum(finalinitalstate, TargetVector,pauliLiearray,Nqubits)
+        match = Simulation.CompareSprectrum(finalinitalstate, TargetVector,pauliLiearray,Nqubits+2)
     else:
         match = None
 
@@ -171,7 +168,8 @@ def main(Nqubits):
             "first_Z_label": controlAlgebra_list[0],
             "middle_Z_label": controlAlgebra_list[Nqubits//2].to_label(),
             "last_Z_label": controlAlgebra_list[-3].to_label(),
-            "Sprectrum match": match
+            "Sprectrum match": match,
+            "gap":gap
         }
     Tools.append_rows_to_csv(
             filepath="optimization_summary_CLUS.csv",
@@ -203,14 +201,13 @@ def main(Nqubits):
 
     #caulting the ground state 
 
-    #finalTimestep = resultFinalTime/NumBins
-    #stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
-    #print("stateinfil:", stateinfil)
+    finalTimestep = resultFinalTime/NumBins
+    stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
+    print("stateinfil:", stateinfil)
     #print(finalinitalstate)
 
 
 
 if __name__ == "__main__":
-    for i in range(18,51):  
-        print(i)
-        main(i)
+    for j in np.linspace(0,10,100):
+        main(4,j,2)

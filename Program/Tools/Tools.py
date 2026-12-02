@@ -56,3 +56,12 @@ def append_rows_to_csv(filepath, fieldnames, rows):
         if not file_exists:
             writer.writeheader()
         writer.writerows(rows)
+
+
+#operator that takes the enegry gap we want and reurns the coefficent for the xx pairing we need
+def energygapcoeff(Nqubits,gap):
+    if gap!=2:
+        return gap*np.sqrt((Nqubits-2)/(4-gap**2))
+    else:
+        return 1
+

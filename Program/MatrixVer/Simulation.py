@@ -112,7 +112,7 @@ def DriftK(K, g):
     return sum(K) * g
 
 
-def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_pulses, numbins):
+def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_pulses, numbins, timeopt):
     """
     Calculates the gradient using the second-order approximation.
     Reconstructs K_l on the fly by adding the drift and active controls.
@@ -155,6 +155,10 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
             grad[l, k] = -np.dot(b_l, derivative_a) / denom
 
     totalTimeGrad = grad_dt / numbins
+    
+    if timeopt is False:
+        totalTimeGrad = 0
+
     return grad, totalTimeGrad
 
 
@@ -197,7 +201,7 @@ def compute_infidelity(a_final, a_target):
     return 1.0 - (np.dot(a_final, a_target) / norm_target_sq)
 
 
-def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_controls, cartan_indices, config):
+def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_controls, cartan_indices, config,timeopt):
     #scipy only takes flat pulses so have to remake them into 2d array for our functions
     pulseslength = Numbins*num_controls
 
@@ -223,7 +227,7 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
     backwardprop = backward_propagate_sparse(a_target, current_pulses, timestep, Kdrift, Kcontrol)
 
     #calculate the gradient
-    grad_2d, totalTimeGrad = gradientCalc(timestep, Kdrift, Kcontrol, forwardsprop, backwardprop, current_pulses, Numbins)
+    grad_2d, totalTimeGrad = gradientCalc(timestep, Kdrift, Kcontrol, forwardsprop, backwardprop, current_pulses, Numbins,timeopt)
     grad_2d = grad_2d.flatten()
 
     #calculate the gradient fro the inital state vector
@@ -277,6 +281,7 @@ def CompareSprectrum(a_int_vec, a_target_vec, pauli_strings, Nqubits):
 
     eValsInital, _ = GroundState(a_int_vec, pauli_strings, Nqubits-1)
     eValsTarget, _ = GroundState(a_target_vec, pauli_strings, Nqubits-1)
+    print(eValsTarget)
     return np.allclose(np.sort(eValsInital),np.sort(eValsTarget), rtol = 1e-3)
 
 

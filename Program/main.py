@@ -1,9 +1,7 @@
 import numpy as np
-import matplotlib.pyplot as plt
 from scipy.optimize import minimize
 from qiskit.quantum_info import Pauli
 from tqdm import tqdm
-from math import pi
 from datetime import datetime
 import pandas as pd
 
@@ -16,8 +14,8 @@ import MatrixVer.Simulation as Simulation
 # and initial_pulses (your 1D starting array for minimize)
 
 
-def main(Nqubits,time, gap):
-    Config = cfg.get_config(Nqubits,time, gap)
+def main(Nqubits,time):
+    Config = cfg.get_config(Nqubits,time)
     TotalTime = Config.TotalTime
     NumBins = Config.NumBins
     activeSystem = Config.activeSystem
@@ -54,19 +52,18 @@ def main(Nqubits,time, gap):
 
     if configint is True:
         StratingVector = Tools.vectorMaker(Config.CartanSets[activeSystem],np.random.uniform(-0.1,0.1, len(Config.CartanSets[activeSystem])), pauliLiearray, index_map)
-        StratingVector = StratingVector/np.linalg.norm(StratingVector)
+        #DO NOT NORMALISE THE VECTORS THEY ARE NOT STATE VECTORS BUT A VECTOR OF COEFFICANTS!!
     else:
         StratingVector = Tools.vectorMaker(Config.StartingVectorTerms,Config.StartingVectorcoeff, pauliLiearray, index_map)
-        StratingVector = StratingVector/np.linalg.norm(StratingVector)
 
 
+    targetcoeff=Config.TargetCoeffs[Targetop]
+    targetcoeff = targetcoeff/np.linalg.norm(targetcoeff)
+    TargetVector = Tools.vectorMaker(Config.TargetSets[Targetop],targetcoeff,pauliLiearray, index_map)
 
-    TargetVector = Tools.vectorMaker(Config.TargetSets[Targetop],Config.TargetCoeffs[Targetop],pauliLiearray, index_map)
-    TargetVector = TargetVector/np.linalg.norm(TargetVector)
-    #needed for the minimse funciton to recreat our 2d array apprently it just dosent take them but uses them?
 
     num_controls = len(controlAlgebra_list)
-    target_infidelity = 1e-5
+    target_infidelity = 1e-6
 
 
     initial_pulses = np.random.uniform(-0.02, 0.02, size=(NumBins, len(controlAlgebra_list)))
@@ -75,20 +72,24 @@ def main(Nqubits,time, gap):
     totalInitalGuesses = np.append(flat_initial_guess, StratingVector)
     totalInitalGuesses = np.append(totalInitalGuesses, TotalTime)
 
+
+
     cartanset = Config.CartanSets[activeSystem]
     cartanidx = np.array([index_map[term] for term in cartanset])
 
 
-    history = [[run_id,Nqubits,0,"Starting",*StratingVector,],[run_id,Nqubits,0,"Target",*TargetVector,]]
+    history = []
 
     columns = ["run_id", "Nqubits", "step", "infidelity", *index_map.keys()]
-
     file_tag = f"{Targetop}_{Nqubits}q_{run_id}"
+    summary_tag = f"{Targetop}_{Nqubits}q"
     history_csv = f"optimization_history_{file_tag}.csv"
-    summary_csv = f"optimization_summary_{file_tag}.csv"
+    summary_csv = f"optimization_summary_{summary_tag}.csv"
     control_csv = f"optimization_control_{file_tag}.csv"
+
+
     try:
-        with tqdm(total=3500, desc="Optimizing", unit="iter") as pbar:
+        with tqdm(total=2000, desc="Optimizing", unit="iter") as pbar:
 
             def stop_callback(intermediate_result):
                 infidelity = intermediate_result.fun
@@ -100,7 +101,7 @@ def main(Nqubits,time, gap):
                     # Rare backtrack: recompute once for the accepted x
                     pulses = irr[:NumBins * num_controls].reshape((NumBins, num_controls))
                     a0 = irr[NumBins * num_controls:-1]
-                    a0 = a0 / np.linalg.norm(a0)
+                    a0 = a0
                     dt = irr[-1] / NumBins
                     state = Simulation.propagate_operator_sparse(a0, pulses, dt, kDrift, K_control_matrices)[-1]
 
@@ -130,29 +131,59 @@ def main(Nqubits,time, gap):
                 options={
                         "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                         "ftol": 1e-14,  # Lowered from default 2.22e-9
-                        "maxiter": 1000,  # Give it enough iterations to reach the true minimum
+                        "maxiter": 2000,  # Give it enough iterations to reach the true minimum
                         "maxfun": 10000,
                     }
                     )
             #remeber that the gradient of with respect to each contol parameter scales as 1/d so goes to 0
     finally:  
+        history.append([run_id,Nqubits,0,"Starting",*StratingVector,])
+        history.append([run_id,Nqubits,0,"Target",*TargetVector,])
+        #dont need scalar factor here only or inital state
+        history.append([
+            run_id,
+            Nqubits,
+            len(history),
+            "Scaled",
+            *history[-1][4:],
+            ])
+
         pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
-    #saving the end x terms and first middle and end z terms
-
-
+    
+    scalarfactor = Simulation.Factorcalc(Simulation.optimizationloop.final_state,TargetVector)
     resultFinalTime = result.x[-1]
     resultflastpulses = result.x[0:num_controls*NumBins]
-    finalinitalstate = result.x[num_controls*NumBins:-1]
-    finalinitalstate = finalinitalstate/np.linalg.norm(finalinitalstate)
+    finalinitalstate = result.x[num_controls*NumBins:-1]/scalarfactor
     optimized_pulses = resultflastpulses.reshape((NumBins, num_controls))
     final_infidelity = result.fun
-    timeaxis = (np.arange(NumBins) + 0.5) * (resultFinalTime / NumBins)*(1/(2*pi))
+    timeaxis = (np.arange(NumBins) + 0.5) * (resultFinalTime / NumBins)*(1/(2*3.141))
 
+
+
+    analyticalgap = 2*np.abs(targetcoeff[np.argmin(np.abs(targetcoeff))])
+
+
+    #for things that require dense matricies contsraining to under 12 qubits
     if Nqubits<=12:
-        match = Simulation.CompareSprectrum(finalinitalstate, TargetVector,pauliLiearray,Nqubits+2)
+        #calculaintg a list of evlaues for target and initalvecrtos
+        TargetEvlas,_ = Simulation.CalculateEigenstats(TargetVector,pauliLiearray, Nqubits+1)
+        IntEvalues,_ = Simulation.CalculateEigenstats(finalinitalstate,pauliLiearray,Nqubits+1)
+
+        TargetEvlas=np.sort(TargetEvlas)
+        IntEvalues = np.sort(IntEvalues)
+
+        #calcatung energy gap from degeneraed ground state and checks for relative matching
+        numericalgap = TargetEvlas[2] - TargetEvlas[0]
+        match = np.allclose(IntEvalues, TargetEvlas, rtol=1e-03)
+
+        #calculting the ground state infidelility
+        finalTimestep = resultFinalTime/NumBins
+        stateinfil = Simulation.groundstateinfidelity(optimized_pulses, finalinitalstate, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
+        print("stateinfil:", stateinfil)
     else:
         match = None
-
+        numericalgap = None
+        stateinfil = None
 
     summary_row = {
             "run_id": run_id,
@@ -162,17 +193,16 @@ def main(Nqubits,time, gap):
             "iterations": result.nit,
             "Max gradient component:": np.max(np.abs(result.jac)),
             "final_infidelity": final_infidelity,
+            "GS infidelity": stateinfil,
             "total_final_time": resultFinalTime,
-            "first_X_label": controlAlgebra_list[-1].to_label(),
-            "last_X_label": controlAlgebra_list[-2].to_label(),
-            "first_Z_label": controlAlgebra_list[0],
-            "middle_Z_label": controlAlgebra_list[Nqubits//2].to_label(),
-            "last_Z_label": controlAlgebra_list[-3].to_label(),
+            "scalarfactor": scalarfactor,
             "Sprectrum match": match,
-            "gap":gap
+            "numericalgap":numericalgap,
+            "analyticalgap": analyticalgap
         }
+    
     Tools.append_rows_to_csv(
-            filepath="optimization_summary_CLUS.csv",
+            filepath=summary_csv,
             fieldnames=list(summary_row.keys()),
             rows=[summary_row],
         )
@@ -199,15 +229,8 @@ def main(Nqubits,time, gap):
 
 
 
-    #caulting the ground state 
-
-    finalTimestep = resultFinalTime/NumBins
-    stateinfil = Simulation.compute_ground_state_infidelity_dla(optimized_pulses, StratingVector, TargetVector, pauliLiearray,DriftAlgebra_list, controlAlgebra_list,finalTimestep, DriftCoeff)
-    print("stateinfil:", stateinfil)
-    #print(finalinitalstate)
-
-
-
 if __name__ == "__main__":
-    for j in np.linspace(0,10,100):
-        main(4,j,2)
+    for j in range(1,20):
+        main(6,2.15)
+        #12 to 13 for 6 qbits
+        #20-23 for 10q

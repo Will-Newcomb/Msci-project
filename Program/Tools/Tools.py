@@ -1,8 +1,6 @@
 import numpy as np
 import csv
-import json
 import os
-from datetime import datetime
 
 #Creates the intial vector we want to start with have a sepeate function for this as human input migth get the letters in the wong place
 #is also useful for jus
@@ -64,4 +62,7 @@ def energygapcoeff(Nqubits,gap):
         return gap*np.sqrt((Nqubits-2)/(4-gap**2))
     else:
         return 1
+
+def energygap(coeff):
+    return
 

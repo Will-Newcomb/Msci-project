@@ -209,8 +209,6 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
     a_init = falt_pulses[pulseslength:-1]    
     flatPulses = falt_pulses[0:pulseslength]
 
-    norm=np.linalg.norm(a_init)
-    a_init = a_init/norm
     timestep = totalTime/Numbins
     current_pulses = flatPulses.reshape((Numbins, num_controls))
 
@@ -233,7 +231,7 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
     #calculate the gradient fro the inital state vector
     InitGrad = np.zeros(len(a_init))
     if config is True:
-        InitGrad[cartan_indices] = initGradientCalc(forwardsprop[-1], a_target, current_pulses, timestep, Kdrift, Kcontrol, cartan_indices)/norm
+        InitGrad[cartan_indices] = initGradientCalc(forwardsprop[-1], a_target, current_pulses, timestep, Kdrift, Kcontrol, cartan_indices)
         
 
 
@@ -246,27 +244,57 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
 
 
 
+#SHOULD MAKE IT A CLASS
 
+def Factorcalc(final,target):
+    return np.dot(final, target) / np.dot(target, target)
 
-
-
-def GroundState(Vec, pauli_strings, num):
+def CalculateEigenstats(Vec, pauli_strings, num):
     AInit = SparsePauliOp(pauli_strings, Vec)
     AInit = AInit.to_matrix(sparse=True)
-    initalEValues, initalEVectors = eigsh(AInit, k=num, which='SA')
 
-    return  initalEValues, initalEVectors[:,0]
+    #using dense matrices for smaller systems to get ortohronla eigenvectors in degnerate sapce
+    if AInit.shape[0]<=1024:
+        evals, evecs = np.linalg.eigh(AInit.toarray())
+        return evals[:num], evecs[:, :num]
 
+
+    initalEValues, initalEVectors = eigsh(AInit, k=num, which='SA', tol=1e-12)
+    #ordering eigenvectors and ensureing orthonornammlity here
+    order = np.argsort(evals)
+    evals = evals[order]
+    evecs = evecs[:, order]
+    if num > 1:
+        evecs, _ = np.linalg.qr(evecs)    
+    return  initalEValues, initalEVectors
+
+#nned to calculate the ground state linear superposition
 def GSinfil(Final, Target):
-    overlap = np.vdot(Target, Final)
-    return 1.0 - (np.abs(overlap) ** 2)
+    """
+    Calculates the overlap between the propogated inital state and the target state, Target can be a list of eigenvectors
+    for degenerate cases.
 
-def compute_ground_state_infidelity_dla(controlPulses, a_int_vec, a_target_vec, pauli_strings, HDrift, Hcontrol, dt, g):
+    input: 
+        Final - propogated ground state of the intial operator (shape: (dim))
+        Target - list of eigenvectors descitbing the GS of the target operator (shape: (dim,degen))
 
-    _, gsInital = GroundState(a_int_vec, pauli_strings, 1)
-    _, gsTarget = GroundState(a_target_vec, pauli_strings, 1)
+    output:
+        infideility 
+    
+    """
+    #conj transpose is a row vector of innerproduct values for each eigenvector in ths space
+    overlap = Target.conj().T @ Final
+    return 1.0 - np.sum((np.abs(overlap) ** 2))
 
 
+#  YOU HAVE TO CHNAGE DEGEN IE 2 FOR CALCULATE EIGENSTATES FOR DIFFERENT SYSTEMS
+def groundstateinfidelity(controlPulses, a_int_vec, a_target_vec, pauli_strings, HDrift, Hcontrol, dt, g):
+
+    _, gsInital = CalculateEigenstats(a_int_vec, pauli_strings, 1)
+    _, gsTarget = CalculateEigenstats(a_target_vec, pauli_strings, 2)
+
+    #flatterning gsinital
+    gsInital = gsInital[:, 0]
     #have to make them into sparce matrices as the propogation uses this might be able to use m y pauli version?
     #using pauli matrices as structure ocnstants wernt made so this is easiet way to make sprace matrices
     HDrift= -1j * SparsePauliOp(HDrift,coeffs = np.ones(len(HDrift))*g).to_matrix(sparse=True)
@@ -277,12 +305,6 @@ def compute_ground_state_infidelity_dla(controlPulses, a_int_vec, a_target_vec, 
     return state_infidelity
 
 
-def CompareSprectrum(a_int_vec, a_target_vec, pauli_strings, Nqubits):
-
-    eValsInital, _ = GroundState(a_int_vec, pauli_strings, Nqubits-1)
-    eValsTarget, _ = GroundState(a_target_vec, pauli_strings, Nqubits-1)
-    print(eValsTarget)
-    return np.allclose(np.sort(eValsInital),np.sort(eValsTarget), rtol = 1e-3)
 
 
 

@@ -12,7 +12,7 @@ def get_config(NQubits,time):
     #next set of evolution properties
     TotalTime = time
     #NQubits*pi*0.5*1.4
-    NumBins = 50*NQubits
+    NumBins = 14*NQubits
 
 
     #LinearSpinChainProperties

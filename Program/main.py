@@ -4,6 +4,7 @@ from qiskit.quantum_info import Pauli
 from tqdm import tqdm
 from datetime import datetime
 import pandas as pd
+from pathlib import Path
 
 import Config as cfg
 import Tools.Tools as Tools
@@ -83,9 +84,10 @@ def main(Nqubits,time):
     columns = ["run_id", "Nqubits", "step", "infidelity", *index_map.keys()]
     file_tag = f"{Targetop}_{Nqubits}q_{run_id}"
     summary_tag = f"{Targetop}_{Nqubits}q"
-    history_csv = f"optimization_history_{file_tag}.csv"
-    summary_csv = f"optimization_summary_{summary_tag}.csv"
-    control_csv = f"optimization_control_{file_tag}.csv"
+
+    history_csv = str(OUTPUT_DIR / f"optimization_history_{file_tag}.csv")
+    summary_csv = str(OUTPUT_DIR / f"optimization_summary_{summary_tag}.csv")
+    control_csv = str(OUTPUT_DIR / f"optimization_control_{file_tag}.csv")
 
 
     try:
@@ -137,20 +139,21 @@ def main(Nqubits,time):
                     )
             #remeber that the gradient of with respect to each contol parameter scales as 1/d so goes to 0
     finally:  
-        history.append([run_id,Nqubits,0,"Starting",*StratingVector,])
-        history.append([run_id,Nqubits,0,"Target",*TargetVector,])
-        #dont need scalar factor here only or inital state
+
+        scalarfactor = Simulation.Factorcalc(Simulation.optimizationloop.final_state,TargetVector)
+
         history.append([
             run_id,
             Nqubits,
             len(history),
             "Scaled",
-            *history[-1][4:],
+            *history[-1][4:]/scalarfactor,
             ])
-
+        history.append([run_id,Nqubits,0,"Starting",*StratingVector,])
+        history.append([run_id,Nqubits,0,"Target",*TargetVector,])
+        #dont need scalar factor here only or inital state
         pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
     
-    scalarfactor = Simulation.Factorcalc(Simulation.optimizationloop.final_state,TargetVector)
     resultFinalTime = result.x[-1]
     resultflastpulses = result.x[0:num_controls*NumBins]
     finalinitalstate = result.x[num_controls*NumBins:-1]/scalarfactor
@@ -230,6 +233,9 @@ def main(Nqubits,time):
 
 
 if __name__ == "__main__":
+    OUTPUT_DIR = Path(__file__).resolve().parent / "output"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
     for j in range(1,20):
         main(6,2.15)
         #12 to 13 for 6 qbits

@@ -237,6 +237,6 @@ if __name__ == "__main__":
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     for j in range(1,20):
-        main(6,2.15)
+        main(7,2.15)
         #12 to 13 for 6 qbits
         #20-23 for 10q

@@ -64,7 +64,7 @@ def main(Nqubits,time):
 
 
     num_controls = len(controlAlgebra_list)
-    target_infidelity = 1e-6
+    target_infidelity = 1e-10
 
 
     initial_pulses = np.random.uniform(-0.02, 0.02, size=(NumBins, len(controlAlgebra_list)))
@@ -91,7 +91,7 @@ def main(Nqubits,time):
 
 
     try:
-        with tqdm(total=2000, desc="Optimizing", unit="iter") as pbar:
+        with tqdm(total=1500, desc="Optimizing", unit="iter") as pbar:
 
             def stop_callback(intermediate_result):
                 infidelity = intermediate_result.fun
@@ -236,7 +236,9 @@ if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    for j in range(1,20):
-        main(7,2.15)
-        #12 to 13 for 6 qbits
-        #20-23 for 10q
+    for j in range(4,11,1):
+        expectedmintime = (j*0.3)+0.15
+        lowerbound = expectedmintime-0.2
+        upperbound = expectedmintime+0.2
+        for k in np.linspace(lowerbound,upperbound,10):
+            main(j,k)

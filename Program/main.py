@@ -80,7 +80,6 @@ def main(Nqubits,time,targetcoeff,task_id):
 
 
     history = []
-
     columns = ["run_id", "Nqubits", "step", "infidelity", *index_map.keys()]
     file_tag = f"{Targetop}_{Nqubits}q_{run_id}"
     summary_tag = f"{Targetop}_{Nqubits}q_{task_id}"
@@ -238,11 +237,11 @@ def Control_CSV(run_id,Nqubits,timeaxis,optimized_pulses,control_csv):
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    for j in range(6,7,1):
+    for j in range(6,11,1):
         expectedmintime = (j*0.3)+0.15
         lowerbound = expectedmintime-0.2
         upperbound = expectedmintime+0.2
-        targetcoeff = np.random.uniform(-0.1,0.1,(j-1))
+        targetcoeff = np.random.uniform(-1,1,(j-1))
         task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         for k in np.linspace(lowerbound,upperbound,10):
             #need to make sure for each quantum speed limit test we keep the same random seed dist

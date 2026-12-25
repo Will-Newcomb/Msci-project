@@ -5,6 +5,7 @@ from tqdm import tqdm
 from datetime import datetime
 import pandas as pd
 from pathlib import Path
+import json
 
 import Config as cfg
 import Tools.Tools as Tools
@@ -15,8 +16,8 @@ import MatrixVer.Simulation as Simulation
 # and initial_pulses (your 1D starting array for minimize)
 
 
-def main(Nqubits,time):
-    Config = cfg.get_config(Nqubits,time)
+def main(Nqubits,time,targetcoeff,task_id):
+    Config = cfg.get_config(Nqubits,time,targetcoeff)
     TotalTime = Config.TotalTime
     NumBins = Config.NumBins
     activeSystem = Config.activeSystem
@@ -45,8 +46,7 @@ def main(Nqubits,time):
     K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
     #summing all the drift k matrices
 
-    kDrift = Simulation.DriftK(K_drift_matrices,DriftCoeff)
-    #kDrift = sum(K_drift_matrices) * DriftCoeff
+    kDrift = sum(K_drift_matrices) * DriftCoeff
 
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
 
@@ -67,7 +67,7 @@ def main(Nqubits,time):
     target_infidelity = 1e-10
 
 
-    initial_pulses = np.random.uniform(-0.02, 0.02, size=(NumBins, len(controlAlgebra_list)))
+    initial_pulses = np.random.uniform(-1, 1, size=(NumBins, len(controlAlgebra_list)))
     flat_initial_guess = initial_pulses.flatten()
 
     totalInitalGuesses = np.append(flat_initial_guess, StratingVector)
@@ -83,15 +83,15 @@ def main(Nqubits,time):
 
     columns = ["run_id", "Nqubits", "step", "infidelity", *index_map.keys()]
     file_tag = f"{Targetop}_{Nqubits}q_{run_id}"
-    summary_tag = f"{Targetop}_{Nqubits}q"
+    summary_tag = f"{Targetop}_{Nqubits}q_{task_id}"
 
     history_csv = str(OUTPUT_DIR / f"optimization_history_{file_tag}.csv")
     summary_csv = str(OUTPUT_DIR / f"optimization_summary_{summary_tag}.csv")
     control_csv = str(OUTPUT_DIR / f"optimization_control_{file_tag}.csv")
 
-
+    #current guess for the hinge setup need to move to config
     try:
-        with tqdm(total=1500, desc="Optimizing", unit="iter") as pbar:
+        with tqdm(total=1500, desc="Optimizing", unit="iter",disable=True) as pbar:
 
             def stop_callback(intermediate_result):
                 infidelity = intermediate_result.fun
@@ -126,7 +126,7 @@ def main(Nqubits,time):
             result = minimize(
                 fun=Simulation.optimizationloop,
                 x0=totalInitalGuesses,
-                args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, configint, Config.Timeopt),
+                args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, configint, Config.Timeopt, target_infidelity, Config.alpha),
                 method='L-BFGS-B',
                 jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
                 callback=stop_callback,
@@ -152,7 +152,8 @@ def main(Nqubits,time):
         history.append([run_id,Nqubits,0,"Starting",*StratingVector,])
         history.append([run_id,Nqubits,0,"Target",*TargetVector,])
         #dont need scalar factor here only or inital state
-        pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
+        #off for the moment for latge hpc runs
+        #pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
     
     resultFinalTime = result.x[-1]
     resultflastpulses = result.x[0:num_controls*NumBins]
@@ -161,10 +162,7 @@ def main(Nqubits,time):
     final_infidelity = result.fun
     timeaxis = (np.arange(NumBins) + 0.5) * (resultFinalTime / NumBins)*(1/(2*3.141))
 
-
-
     analyticalgap = 2*np.abs(targetcoeff[np.argmin(np.abs(targetcoeff))])
-
 
     #for things that require dense matricies contsraining to under 12 qubits
     if Nqubits<=12:
@@ -188,7 +186,13 @@ def main(Nqubits,time):
         numericalgap = None
         stateinfil = None
 
-    summary_row = {
+    Summary_CSV(task_id,run_id,Nqubits,result,final_infidelity,stateinfil,resultFinalTime,scalarfactor,match,numericalgap,analyticalgap,summary_csv,targetcoeff)
+    #Control_CSV(run_id,Nqubits,timeaxis,optimized_pulses,control_csv)
+
+
+def Summary_CSV(task_id,run_id,Nqubits,result,final_infidelity,stateinfil,resultFinalTime,scalarfactor,match,numericalgap,analyticalgap,summary_csv,targetcoeff):
+    summary_row = {     
+            "Task ID":task_id,
             "run_id": run_id,
             "num_qubits": Nqubits,
             "success": result.success,
@@ -201,7 +205,9 @@ def main(Nqubits,time):
             "scalarfactor": scalarfactor,
             "Sprectrum match": match,
             "numericalgap":numericalgap,
-            "analyticalgap": analyticalgap
+            "analyticalgap": analyticalgap,
+            "DistName": "Uniform - U(-1,1)",
+            "g list": json.dumps(targetcoeff.tolist())
         }
     
     Tools.append_rows_to_csv(
@@ -210,6 +216,7 @@ def main(Nqubits,time):
             rows=[summary_row],
         )
 
+def Control_CSV(run_id,Nqubits,timeaxis,optimized_pulses,control_csv):
     controlrows = [{
             "run_id": run_id,
             "num_qubits": Nqubits,
@@ -228,17 +235,17 @@ def main(Nqubits,time):
             rows=controlrows
         )
 
-    print("Done: ",Nqubits)
-
-
-
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    for j in range(4,11,1):
+    for j in range(6,7,1):
         expectedmintime = (j*0.3)+0.15
-        lowerbound = expectedmintime-0.11222
+        lowerbound = expectedmintime-0.2
         upperbound = expectedmintime+0.2
-        for k in np.linspace(lowerbound,upperbound,8):
-            main(j,k)
+        targetcoeff = np.random.uniform(-0.1,0.1,(j-1))
+        task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        for k in np.linspace(lowerbound,upperbound,10):
+            #need to make sure for each quantum speed limit test we keep the same random seed dist
+            #need to also make sure we chnage the random seed dist for each parrallel run
+            #need to chnage seed dist for each qubit number
+            main(j,k,targetcoeff,task_id)

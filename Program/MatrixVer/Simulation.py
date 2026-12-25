@@ -9,7 +9,7 @@ from qiskit.quantum_info import SparsePauliOp
 
 def KCreation(controlOps, pauliLiearray, index_map):
     """
-    Calculates all strcture constants, stores them as sparse matrices in a list ordered by control operators/index map
+    Calculates all strcture constants, stores them as sparse matrices in a list ordered by the control operators list/index map
     
     inputs:
         ControlOps: Needed to iterate though and calculate strcuture constants
@@ -33,7 +33,6 @@ def KCreation(controlOps, pauliLiearray, index_map):
         K_matrices.append(K_k_sparse)
     return K_matrices
 
-#Will want to seperte this into dirft and control terms for furture speed up
 def Kupdate(KBasis, coeffs):
     """
     Calculates the K matrix for a set of control coefficants/pulses and their corresponding strcture constant
@@ -108,11 +107,7 @@ def backward_propagate_sparse(a_target, control_pulses, dt, KDrift, Kcontrol):
     return backward_states
 
 
-def DriftK(K, g):
-    return sum(K) * g
-
-
-def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_pulses, numbins, timeopt):
+def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_pulses, numbins, timeconfig):
     """
     Calculates the gradient using the second-order approximation.
     Reconstructs K_l on the fly by adding the drift and active controls.
@@ -124,6 +119,7 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
     grad = np.zeros((steps, num_controls))
     denom = np.linalg.norm(forwardprop[-1]) * np.linalg.norm(backwardprop[-1])
     grad_dt = 0
+
     for l in range(steps):
 
         a_l = forwardprop[l]
@@ -156,7 +152,7 @@ def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_
 
     totalTimeGrad = grad_dt / numbins
     
-    if timeopt is False:
+    if timeconfig is False:
         totalTimeGrad = 0
 
     return grad, totalTimeGrad
@@ -201,7 +197,7 @@ def compute_infidelity(a_final, a_target):
     return 1.0 - (np.dot(a_final, a_target) / norm_target_sq)
 
 
-def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_controls, cartan_indices, config,timeopt):
+def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_controls, cartan_indices, intconfig, timeconfig, target, alpha):
     #scipy only takes flat pulses so have to remake them into 2d array for our functions
     pulseslength = Numbins*num_controls
 
@@ -225,14 +221,21 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
     backwardprop = backward_propagate_sparse(a_target, current_pulses, timestep, Kdrift, Kcontrol)
 
     #calculate the gradient
-    grad_2d, totalTimeGrad = gradientCalc(timestep, Kdrift, Kcontrol, forwardsprop, backwardprop, current_pulses, Numbins,timeopt)
+    grad_2d, totalTimeGrad = gradientCalc(timestep, Kdrift, Kcontrol, forwardsprop, backwardprop, current_pulses, Numbins,timeconfig)
     grad_2d = grad_2d.flatten()
 
     #calculate the gradient fro the inital state vector
     InitGrad = np.zeros(len(a_init))
-    if config is True:
+    if intconfig is True:
         InitGrad[cartan_indices] = initGradientCalc(forwardsprop[-1], a_target, current_pulses, timestep, Kdrift, Kcontrol, cartan_indices)
-        
+
+    #stuff for hinge loss factor
+    if timeconfig == True:
+        scalarfac = hingeLossGradFactor(current_infidelity, target)
+        current_infidelity = Hingeloss(current_infidelity,target,alpha,totalTime )
+        grad_2d = scalarfac*grad_2d
+        InitGrad = scalarfac * InitGrad
+        totalTimeGrad = scalarfac * totalTimeGrad + alpha
 
 
     #create the total flat gradient vector
@@ -249,6 +252,7 @@ def optimizationloop(falt_pulses, a_target, Kdrift, Kcontrol, Numbins, num_contr
 def Factorcalc(final,target):
     return np.dot(final, target) / np.dot(target, target)
 
+
 def CalculateEigenstats(Vec, pauli_strings, num):
     AInit = SparsePauliOp(pauli_strings, Vec)
     AInit = AInit.to_matrix(sparse=True)
@@ -259,14 +263,14 @@ def CalculateEigenstats(Vec, pauli_strings, num):
         return evals[:num], evecs[:, :num]
 
 
-    initalEValues, initalEVectors = eigsh(AInit, k=num, which='SA', tol=1e-12)
+    evals, evecs = eigsh(AInit, k=num, which='SA', tol=1e-12)
     #ordering eigenvectors and ensureing orthonornammlity here
     order = np.argsort(evals)
     evals = evals[order]
     evecs = evecs[:, order]
     if num > 1:
         evecs, _ = np.linalg.qr(evecs)    
-    return  initalEValues, initalEVectors
+    return  evals, evecs
 
 #nned to calculate the ground state linear superposition
 def GSinfil(Final, Target):
@@ -303,6 +307,28 @@ def groundstateinfidelity(controlPulses, a_int_vec, a_target_vec, pauli_strings,
 
     state_infidelity = GSinfil(gsFinal, gsTarget)
     return state_infidelity
+
+
+
+
+
+#QuadraticHingeLoss tests
+# ie we have infidilety a part of the loss funciton until we hit our target then we optimize or time only
+#absorb 1/g into alpha ot make evotime dimensionaless
+def Hingeloss(infidelity, target,alpha,evotime):
+    if infidelity<=target:
+        loginfil = 0
+    else:
+        loginfil = np.log(infidelity/target)
+    loginfil = 0.5*(loginfil**2)
+
+    return alpha*evotime+loginfil
+
+def hingeLossGradFactor(infidelity,target):
+    if infidelity<=target:
+        return 0
+    logfactor = np.log(infidelity/target)
+    return logfactor*1/infidelity
 
 
 

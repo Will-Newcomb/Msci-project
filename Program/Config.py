@@ -2,12 +2,15 @@ import numpy as np
 import Tools.Tools as Tools
 from types import SimpleNamespace
 
-def get_config(NQubits,time):
+def get_config(NQubits,time,Targetcoeff):
     #System properties
     activeSystem = "linearSpinChain"
     Target = "GOAL"
     inital= True
     Timeopt = False
+
+
+    alpha = 0.15
 
     #next set of evolution properties
     TotalTime = time
@@ -65,6 +68,22 @@ def get_config(NQubits,time):
     TargetCoeffs = {"Cluster": np.ones(NQubits),
                     "GHZ": -np.ones(NQubits),
                     "SplitChain": -np.ones(NQubits),
-                    "GOAL": np.random.uniform(-0.1,0.1,(NQubits-1))
+                    "GOAL": Targetcoeff
     }
     return SimpleNamespace(**locals())
+
+
+class simConfig:
+    def __init__(self,Nqubits,time): 
+    #System properties
+        self.activeSystem = "linearSpinChain"
+        self.Target = "GOAL"
+        self.inital= True
+        self.Timeopt = False
+
+        self.alpha = 0.15
+
+        #next set of evolution properties
+        self.TotalTime = time
+        #NQubits*pi*0.5*1.4
+        self.NumBins = 15*Nqubits

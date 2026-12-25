@@ -132,7 +132,7 @@ def main(Nqubits,time,targetcoeff,task_id):
                 options={
                         "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                         "ftol": 1e-14,  # Lowered from default 2.22e-9
-                        "maxiter": 1000,  # Give it enough iterations to reach the true minimum
+                        "maxiter": 1500,  # Give it enough iterations to reach the true minimum
                         "maxfun": 10000,
                     }
                     )

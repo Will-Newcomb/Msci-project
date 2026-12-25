@@ -133,7 +133,7 @@ def main(Nqubits,time):
                 options={
                         "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                         "ftol": 1e-14,  # Lowered from default 2.22e-9
-                        "maxiter": 2000,  # Give it enough iterations to reach the true minimum
+                        "maxiter": 1000,  # Give it enough iterations to reach the true minimum
                         "maxfun": 10000,
                     }
                     )
@@ -238,7 +238,7 @@ if __name__ == "__main__":
 
     for j in range(4,11,1):
         expectedmintime = (j*0.3)+0.15
-        lowerbound = expectedmintime-0.2
+        lowerbound = expectedmintime-0.11222
         upperbound = expectedmintime+0.2
-        for k in np.linspace(lowerbound,upperbound,10):
+        for k in np.linspace(lowerbound,upperbound,8):
             main(j,k)

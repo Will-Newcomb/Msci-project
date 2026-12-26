@@ -16,7 +16,7 @@ import MatrixVer.Simulation as Simulation
 # and initial_pulses (your 1D starting array for minimize)
 
 
-def main(Nqubits,time,targetcoeff,task_id):
+def main(Nqubits,time,targetcoeff,task_id,seed):
     Config = cfg.get_config(Nqubits,time,targetcoeff)
     TotalTime = Config.TotalTime
     NumBins = Config.NumBins
@@ -190,14 +190,15 @@ def main(Nqubits,time,targetcoeff,task_id):
         numericalgap = None
         stateinfil = None
 
-    Summary_CSV(task_id,run_id,Nqubits,result,final_infidelity,stateinfil,resultFinalTime,scalarfactor,match,numericalgap,analyticalgap,summary_csv,targetcoeff)
+    Summary_CSV(task_id,run_id,Nqubits,result,final_infidelity,stateinfil,resultFinalTime,scalarfactor,match,numericalgap,analyticalgap,summary_csv,targetcoeff,seed)
     #Control_CSV(run_id,Nqubits,timeaxis,optimized_pulses,control_csv)
 
 
-def Summary_CSV(task_id,run_id,Nqubits,result,final_infidelity,stateinfil,resultFinalTime,scalarfactor,match,numericalgap,analyticalgap,summary_csv,targetcoeff):
+def Summary_CSV(task_id,run_id,Nqubits,result,final_infidelity,stateinfil,resultFinalTime,scalarfactor,match,numericalgap,analyticalgap,summary_csv,targetcoeff,seed):
     summary_row = {     
             "Task ID":task_id,
             "run_id": run_id,
+            "Seed": seed,
             "num_qubits": Nqubits,
             "success": result.success,
             "Message": result.message,
@@ -246,12 +247,18 @@ if __name__ == "__main__":
         expectedmintime = (j*0.3)+0.15
         lowerbound = expectedmintime-0.2
         upperbound = expectedmintime+0.2
-        targetcoeff = np.random.uniform(-1,1,(j-1))
+
+        #random seed and number generator for reproducabilty
+        ss = np.random.SeedSequence()
+        seed = str(ss.entropy)
+        rng = np.random.default_rng(ss)
+        targetcoeff = rng.uniform(-1,1,(j-1))
+
         task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         for k in np.linspace(lowerbound,upperbound,10):
             #need to make sure for each quantum speed limit test we keep the same random seed dist
             #need to also make sure we chnage the random seed dist for each parrallel run
             #need to chnage seed dist for each qubit number
-            main(j,k,targetcoeff,task_id)
+            main(j,k,targetcoeff,task_id,seed)
 
 #Current setup find tmin for a unifrom distbrution varying the target after finding tmin 

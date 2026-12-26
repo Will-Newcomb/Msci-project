@@ -119,7 +119,7 @@ def backward_propagate_invariant_operator_sparse(a_target, control_pulses, dt, a
     return backward_states
 
 
-
+#MAKE PYETSTS 
 def control_time_grad(forwardprop, backwardprop, control_pulses, dt, adjoint_drift_hamiltonian, adjoint_control_matrices, timeconfig):
     """
     Calculates both the gradient of the infideiliy with respect to the hamtiltian
@@ -151,7 +151,8 @@ def control_time_grad(forwardprop, backwardprop, control_pulses, dt, adjoint_dri
 
     notes
         forward prop and backward prop should match the name forward states ect, 
-        order of parameters should be the same for all functoins really        
+        order of parameters should be the same for all functoins really 
+        SHOULD DO TEST WITH PYETS COMPARING TO NTEWTON       
     """
 
     num_bins, num_controls = np.shape(control_pulses)

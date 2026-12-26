@@ -71,7 +71,7 @@ def main(n_qubits, time, target_coeff, task_id, seed):
 
 
     num_controls = len(control_algebra_list)
-    target_infidelity = 1e-5
+    target_infidelity = 1e-10
 
 
     initial_pulses = np.random.uniform(-1, 1, size=(num_bins, len(control_algebra_list)))
@@ -166,7 +166,7 @@ def main(n_qubits, time, target_coeff, task_id, seed):
     final_initial_state = result.x[num_controls*num_bins:-1]/scalarfactor
     optimized_pulses = result_flat_pulses.reshape((num_bins, num_controls))
     final_infidelity = result.fun
-    timeaxis = (np.arange(num_bins) + 0.5) * (result_final_time / num_bins)*(1/(2*3.141))
+    timeaxis = (np.arange(num_bins) + 0.5) * (result_final_time / num_bins)*(1/(2*np.pi))
 
     analyticalgap = 2*np.abs(target_coeff[np.argmin(np.abs(target_coeff))])
 
@@ -275,7 +275,7 @@ def Generate_adjoint_hamiltonian(n_qubits):
 
     return adjoint_drift_hamiltonian, adjoint_control_matrices
 
-
+"""
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -296,10 +296,9 @@ if __name__ == "__main__":
             #need to also make sure we chnage the random seed dist for each parrallel run
             #need to chnage seed dist for each qubit number
             main(j,k,targetcoeff,task_id,seed)
-
+"""
 #Current setup find tmin for a unifrom distbrution varying the target after finding tmin 
 
-"""
 if __name__ == "__main__":
     for j in range(6,11,1):
         expectedmintime = (j*0.3)+0.15
@@ -310,7 +309,7 @@ if __name__ == "__main__":
         ss = np.random.SeedSequence()
         seed = str(ss.entropy)
         rng = np.random.default_rng(ss)
-        targetcoeff = rng.uniform(-1,1,(j-1))
+        targetcoeff = rng.triangular(-1,0,1,(j-1))
 
         task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         with ProcessPoolExecutor(max_workers=10) as ex:
@@ -320,4 +319,3 @@ if __name__ == "__main__":
             ]
             for f in futures:
                 f.result()  # raises immediately if any worker crashed
-                """

@@ -1,7 +1,7 @@
 from qiskit.quantum_info import Pauli, PauliList
 import numpy as np
 
-def DLA(Starting_operators):
+def DLA(starting_operators):
     """Calculates the closed DLA of a list of pauli operators.
     Keeps the origional order the list.
     
@@ -15,30 +15,30 @@ def DLA(Starting_operators):
     Note:
     can be made more efficent by remove double calculate loop and name list look up with index map
     """
-    newLiecomparisons = Starting_operators.copy()
+    new_lie_comparisons = starting_operators.copy()
     #need to update to avoid redundant calculations like ab after ba or aa also apparently qiskit pauli is slow?
-    while newLiecomparisons:
-        newElements = {}
+    while new_lie_comparisons:
+        new_elements = {}
 
-        for comparisonKey, comparisonElement in newLiecomparisons.items():
-            for lieElementKey, lieElement in Starting_operators.items():
+        for comparison_key, comparison_element in new_lie_comparisons.items():
+            for lie_element_key, lie_element in starting_operators.items():
 
-                if not comparisonElement.commutes(lieElement):
-                    newElement = comparisonElement@lieElement
-                    newElement.phase = 0
-                    label = newElement.to_label()
+                if not comparison_element.commutes(lie_element):
+                    new_element = comparison_element@lie_element
+                    new_element.phase = 0
+                    label = new_element.to_label()
 
-                    if not label in Starting_operators and label not in newElements:
-                        newElements[label] = newElement
+                    if not label in starting_operators and label not in new_elements:
+                        new_elements[label] = new_element
 
-        Starting_operators.update(newElements)
-        newLiecomparisons = newElements
+        starting_operators.update(new_elements)
+        new_lie_comparisons = new_elements
 
-    DLA = Starting_operators
-    return DLA
+    dla_dict = starting_operators
+    return dla_dict
 
 
-def convert(DLA):
+def convert(dla_dict):
     """
     Converts a dictonary with operator string labels and pauli object content
     into a list of pauli operators and a dictonary mapping operator strings to the index position in the list
@@ -53,14 +53,14 @@ def convert(DLA):
     index_map = {}
     pauli_array = []
     
-    for idx, (label, pauli) in enumerate(DLA.items()):
+    for idx, (label, pauli) in enumerate(dla_dict.items()):
         index_map[label] = idx
         pauli_array.append(pauli)
     pauli_array = PauliList(pauli_array)
     return index_map, pauli_array
 
 
-def get_structure_constant(DLA_operator, DLA_list, index_map):
+def get_structure_constant(dla_operator, dla_list, index_map):
     """
     Calculates the ajoint control matrix for a pauli operator in the DLA.
     Each ajoint control matrix keeps the order of DLA_list
@@ -80,40 +80,40 @@ def get_structure_constant(DLA_operator, DLA_list, index_map):
     """
 
     # 1. Vectorized commutation check
-    commuteCheck = DLA_list.commutes(DLA_operator)
+    commute_check = dla_list.commutes(dla_operator)
 
     # 2. Get exact column indices 'j' where they anti-commute
-    antiCommuteIdx= np.where(~commuteCheck)[0]
+    anti_commute_idx = np.where(~commute_check)[0]
 
     
     # 3. Vectorized multiplication for all non-zero terms simultaneously
-    CommuteProduct = DLA_list[antiCommuteIdx] @ DLA_operator
-    cols = antiCommuteIdx # These are the 'j' indices
+    commute_product = dla_list[anti_commute_idx] @ dla_operator
+    cols = anti_commute_idx # These are the 'j' indices
 
 
 
     #takes the phase of each and as multiplcation by another pauli we can work out the final result from the frist commutator
-    phases = CommuteProduct.phase
+    phases = commute_product.phase
     #sets all others to 0 follwed by setting specifc values
-    vals = np.zeros(len(CommuteProduct))
+    vals = np.zeros(len(commute_product))
     vals[phases == 1] = 2.0
     vals[phases == 3] = -2.0
 
 
     # 4. Map results to matrix coordinates
-    CommuteProduct.phase = 0
-    labels = CommuteProduct.to_labels()
+    commute_product.phase = 0
+    labels = commute_product.to_labels()
     rows = np.array([index_map[label] for label in labels])
     return rows, cols, vals
 
 
 
-def cartanDecomp(lieAlgebra):
+def cartanDecomp(lie_algebra):
     """
         Calculates a DLAs cartan algebra by counting Y pauli operators 
     """
-    even_y_terms = [term for term in lieAlgebra if term.count('Y') % 2 == 0] #ie set m
-    odd_y_terms = [term for term in lieAlgebra if term.count('Y') % 2 != 0] # ie set l
+    even_y_terms = [term for term in lie_algebra if term.count('Y') % 2 == 0] #ie set m
+    odd_y_terms = [term for term in lie_algebra if term.count('Y') % 2 != 0] # ie set l
     return even_y_terms, odd_y_terms
 
 

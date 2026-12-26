@@ -2,61 +2,61 @@ import numpy as np
 import Tools.Tools as Tools
 from types import SimpleNamespace
 
-def get_config(NQubits,time,Targetcoeff):
+def get_config(n_qubits, time, target_coeff):
     #System properties
-    activeSystem = "linearSpinChain"
-    Target = "GOAL"
-    inital= True
-    Timeopt = False
+    active_system = "linearSpinChain"
+    target = "GOAL"
+    initial = True
+    time_opt = False
 
 
     alpha = 0.15
 
     #next set of evolution properties
-    TotalTime = time
-    #NQubits*pi*0.5*1.4
-    NumBins = 15*NQubits
+    total_time = time
+    #n_qubits*pi*0.5*1.4
+    num_bins = 15*n_qubits
 
 
     #LinearSpinChainProperties
-    singleControlType = "Z"
-    interactionType = "X"
-    endChainType = "X"
-    driftCoeff=1
+    single_control_type = "Z"
+    interaction_type = "X"
+    end_chain_type = "X"
+    drift_coeff = 1
 
 
     #Problem setup
-    StartingVectorTerms = Tools.linearTerms(NQubits,singleControlType)
-    StartingVectorcoeff = np.ones(NQubits)
+    starting_vector_terms = Tools.linearTerms(n_qubits, single_control_type)
+    starting_vector_coeff = np.ones(n_qubits)
 
 
 
 
-    interactionTerm = Tools.interactionTerms(NQubits, interactionType)
-    del(interactionTerm[len(interactionTerm) // 2])
+    interaction_term = Tools.interactionTerms(n_qubits, interaction_type)
+    del(interaction_term[len(interaction_term) // 2])
 
 
     #Sets of different system artichetures
-    driftSets = {
-        "linearSpinChain": Tools.interactionTerms(NQubits, interactionType),
-        "SplitChain": interactionTerm
+    drift_sets = {
+        "linearSpinChain": Tools.interactionTerms(n_qubits, interaction_type),
+        "SplitChain": interaction_term
     }
 
-    controlSets = {
-        "linearSpinChain": Tools.linearTerms(NQubits,singleControlType)+["I"*(NQubits-1)+endChainType]+[endChainType+"I"*(NQubits-1)],
-        "SplitChain": Tools.linearTerms(NQubits,singleControlType)+["I"*(NQubits-1)+endChainType]+[endChainType+"I"*(NQubits-1)]+["I"*((NQubits//2)-1)+endChainType+"I"*((NQubits//2))]+["I"*((NQubits//2))+endChainType+"I"*((NQubits//2)-1)]
+    control_sets = {
+        "linearSpinChain": Tools.linearTerms(n_qubits, single_control_type)+["I"*(n_qubits-1)+end_chain_type]+[end_chain_type+"I"*(n_qubits-1)],
+        "SplitChain": Tools.linearTerms(n_qubits, single_control_type)+["I"*(n_qubits-1)+end_chain_type]+[end_chain_type+"I"*(n_qubits-1)]+["I"*((n_qubits//2)-1)+end_chain_type+"I"*((n_qubits//2))]+["I"*((n_qubits//2))+end_chain_type+"I"*((n_qubits//2)-1)]
     }
 
-    CartanSets = {
-        "linearSpinChain": Tools.linearTerms(NQubits,singleControlType)+["Z"*NQubits]
+    cartan_sets = {
+        "linearSpinChain": Tools.linearTerms(n_qubits, single_control_type)+["Z"*n_qubits]
     }
 
-    left, right = Tools.clusterEndterms(NQubits, singleControlType, endChainType)
+    left, right = Tools.clusterEndterms(n_qubits, single_control_type, end_chain_type)
 
-    TargetSets = {"Cluster": Tools.ClusterTriterm(NQubits,endChainType, singleControlType)+left+right,
-                "GHZ":Tools.interactionTerms(NQubits, interactionType) + ["Z"*NQubits],
-                "SplitChain": interactionTerm + ["I"*(NQubits//2)+"Z"*(NQubits//2)]  + ["Z"*(NQubits//2)+"I"*(NQubits//2)],
-                "GOAL": Tools.interactionTerms(NQubits, interactionType)
+    target_sets = {"Cluster": Tools.ClusterTriterm(n_qubits, end_chain_type, single_control_type)+left+right,
+                "GHZ":Tools.interactionTerms(n_qubits, interaction_type) + ["Z"*n_qubits],
+                "SplitChain": interaction_term + ["I"*(n_qubits//2)+"Z"*(n_qubits//2)]  + ["Z"*(n_qubits//2)+"I"*(n_qubits//2)],
+                "GOAL": Tools.interactionTerms(n_qubits, interaction_type)
 
     }
 
@@ -65,25 +65,25 @@ def get_config(NQubits,time,Targetcoeff):
     #split chain only works for even numbers!!
 
 
-    TargetCoeffs = {"Cluster": np.ones(NQubits),
-                    "GHZ": -np.ones(NQubits),
-                    "SplitChain": -np.ones(NQubits),
-                    "GOAL": Targetcoeff
+    target_coeffs = {"Cluster": np.ones(n_qubits),
+                    "GHZ": -np.ones(n_qubits),
+                    "SplitChain": -np.ones(n_qubits),
+                    "GOAL": target_coeff
     }
     return SimpleNamespace(**locals())
 
 
 class simConfig:
-    def __init__(self,Nqubits,time): 
+    def __init__(self, n_qubits, time): 
     #System properties
-        self.activeSystem = "linearSpinChain"
-        self.Target = "GOAL"
-        self.inital= True
-        self.Timeopt = False
+        self.active_system = "linearSpinChain"
+        self.target = "GOAL"
+        self.initial = True
+        self.time_opt = False
 
         self.alpha = 0.15
 
         #next set of evolution properties
-        self.TotalTime = time
-        #NQubits*pi*0.5*1.4
-        self.NumBins = 15*Nqubits
+        self.total_time = time
+        #n_qubits*pi*0.5*1.4
+        self.num_bins = 15*n_qubits

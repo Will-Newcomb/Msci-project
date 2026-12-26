@@ -6,13 +6,13 @@ import os
 #is also useful for jus
 # t populaitng it ie for different cases
 #Tools to make vectors of ceofficants for a given order of elements
-def vectorMaker(targetOps, coeffs, pauliLiearray, index_map):
+def vectorMaker(target_ops, coeffs, pauli_lie_array, index_map):
     #0 vector calculation
-    d = len(pauliLiearray)
+    d = len(pauli_lie_array)
     a_vector = np.zeros(d, dtype=float)
 
     #uses stongs of the input target to get the index
-    for op, coeff in zip(targetOps, coeffs):
+    for op, coeff in zip(target_ops, coeffs):
         op_str = str(op)
         if op_str in index_map:
             idx = index_map[op_str]
@@ -22,25 +22,25 @@ def vectorMaker(targetOps, coeffs, pauliLiearray, index_map):
 
 
 #Tools to make the linear and interaction terms for N qubits wihtout having to write out manually
-def linearTerms(N, Type):
-    base = "I" * N
-    return [base[:i] + Type + base[i+1:] for i in range(N)]
+def linearTerms(n, pauli_type):
+    base = "I" * n
+    return [base[:i] + pauli_type + base[i+1:] for i in range(n)]
 
-def interactionTerms(N, Type):
-    base = "I" * N
-    type2 = Type * 2
-    return [base[:i] + type2 + base[i+2:] for i in range(N - 1)]
+def interactionTerms(n, pauli_type):
+    base = "I" * n
+    type2 = pauli_type * 2
+    return [base[:i] + type2 + base[i+2:] for i in range(n - 1)]
 
-def ClusterTriterm(N, type, type2):
-    base = "I" * N
-    interacationTerm = type+type2+type
-    return[base[:i]+interacationTerm+base[i+3:] for i in range(N-2)]
+def ClusterTriterm(n, type, type2):
+    base = "I" * n
+    interaction_term = type+type2+type
+    return[base[:i]+interaction_term+base[i+3:] for i in range(n-2)]
 
-def clusterEndterms(N,type,type2):
-    base = "I" * N
-    endTermLeft = type+type2
-    endtermRight = type2+type
-    return [endTermLeft+base[2:]], [base[:-2]+endtermRight]
+def clusterEndterms(n, type, type2):
+    base = "I" * n
+    end_term_left = type+type2
+    end_term_right = type2+type
+    return [end_term_left+base[2:]], [base[:-2]+end_term_right]
 
 
 def append_rows_to_csv(filepath, fieldnames, rows):

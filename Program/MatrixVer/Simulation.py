@@ -7,71 +7,72 @@ from qiskit.quantum_info import SparsePauliOp
 
 #note to self the index map and list ordering match
 
-def KCreation(controlOps, pauliLiearray, index_map):
+def KCreation(Hamiltonian_Ops, DLA_list, index_map):
     """
-    Calculates all strcture constants, stores them as sparse matrices in a list ordered by the control operators list/index map
+    Calculates the adjoint control matrices (structure constants) for a set of operators in H(t), stores each as a sparse matrix
+    in a list in the same order as the inital list.
     
     inputs:
-        ControlOps: Needed to iterate though and calculate strcuture constants
-        PauliLiearray: Need to calculate structure constants with each contorl operator
-        indexMap: needed as strcure constant calculation needs both vectorised calcutions and non ordered lookups
+        Hamiltonian_Ops: List of pauli operators we want the ajoint control matrices for
+        DLA_list: List of every pauli operators in the lie algebra (Needed to calculate structure constants)
+        index_Map: Dictonary mapping pauli operators labels to index in the list (Needed to calculate structure constants fast)
 
     outputs:
-        K_matrices: a list of structure constants stored as sparce matrices numbered/ordered by the indexmap/control ops 
+        adjoint_Matrices: a list of sparse adjoint control matrices in the same order as the Hamiltonian_Ops
 
     Note:
         Should be in DLA file, then all indexmap,paulilist and DLA are stored in a file to not be recalculated?
+        SHOULD CHECK REAL, NORMALISATION, ANTISYMETRIC
     """
     
-    d = len(pauliLiearray)
-    K_matrices = []
+    d = len(DLA_list)
+    adjoint_Matrices = []
 
-    for op in controlOps:
-        rows, cols, values = dla.get_structure_constant(pauliLiearray, op, index_map)
+    for op in Hamiltonian_Ops:
+        rows, cols, values = dla.get_structure_constant(op, DLA_list, index_map)
         # Build sparse matrix directly without converting to dense
-        K_k_sparse = csr_matrix((values, (rows, cols)), shape=(d, d), dtype=float)
-        K_matrices.append(K_k_sparse)
-    return K_matrices
+        adjoint_sparse = csr_matrix((values, (rows, cols)), shape=(d, d), dtype=float)
+        adjoint_Matrices.append(adjoint_sparse)
+    return adjoint_Matrices
 
-def Kupdate(KBasis, coeffs):
+def Kupdate(adjoint_Matrices, coeffs):
     """
-    Calculates the K matrix for a set of control coefficants/pulses and their corresponding strcture constant
+    Sums all adjoint control matricies each multiplied by their hamiltonan control coefficants
+    to calculate the controlable part of the adjoint representation of the system Hamiltonian H(t) 
 
     Inputs:
-        k_matrices: The list of strcutre constants
-        Coedds: control coefficants 
+        adjoint_Matrices: List of adjoint control matricies
+        Coeffs: list of hamiltonan control coefficants
     
     Output:
-        K_total: the K matrix complete
-    
-    Note:
-        Split into drift and control will improve efficeinty
+        adjoint_control_hamiltonian: the controlable part of the adjoint representation of the system Hamiltonian H(t)
     """
 
     #does this seperatly as avoids summing 0 dense matrix with a sparce one
-    K_total = KBasis[0] * coeffs[0] # first term 
+    adjoint_control_hamiltonian = adjoint_Matrices[0] * coeffs[0] # first term 
 
-    for K_k, coeff in zip(KBasis[1:], coeffs[1:]): # other terms 
-        K_total = K_total + (coeff * K_k)
-    return K_total  
-
-
+    for adjoint_Matrix, coeff in zip(adjoint_Matrices[1:], coeffs[1:]): # other terms 
+        adjoint_control_hamiltonian += (coeff * adjoint_Matrix)
+    return adjoint_control_hamiltonian  
 
 #calculates the time propogation of the intial operator to the finla time after d timesteps (size of the inital pulse array)
-def propagate_operator_sparse(a_init, control_pulses, dt, Kdrift, kcontrol):
+def propagate_operator_sparse(a_init, control_pulses, dt, Adjoint_drift_hamiltonian, adjoint_control_matricies):
     """
-    Forward propogates the inital vector according to a set of control coefficants.
-    The length of control pulses dictates the total time.
+    Forward propogates a expansion coefficant vector of an invarient operator
+    according to a set of hamiltonian control coefficants. Uses sparce matrix multiplicatoin
 
     Inputs
-        a_init: The intial vector 
-        control_pulses: The set of control coefficants for each time step, length controls total control time
-        dt: the timestep of each propogation
-        K: the K matrix used for propogation
+        a_init: The expansion coefficant vector of the invarient operator
+        control_pulses: List of hamiltonan control coefficants for each time step (number of bins ,number of controls)
+        dt: the dimensionless timestep
+        Adjoint_drift_hamiltonian: the drift part of the adjoint representation of the system Hamiltonian H(t) 
+        adjoint_control_matricies: the adjoint representation of the control operators in the system Hamiltonian H(t) 
       
     Outputs
-        forwardsStates: a list containting the propogating vector at each time step
+        forwardsStates: a list containting the propogated expansion coefficant vector at each time step
 
+    note:
+        The length of control pulses dictates the total time.
       """
 
     
@@ -79,16 +80,16 @@ def propagate_operator_sparse(a_init, control_pulses, dt, Kdrift, kcontrol):
     forwardStates = [a_t]
 
     for i, coeffs in enumerate(control_pulses):
-        K_t_sparse = Kupdate(kcontrol, coeffs)
+        K_t_sparse = Kupdate(adjoint_control_matricies, coeffs)
 
         # Computes exp(dt * K_t) @ a_t directly and efficiently
-        a_t = expm_multiply(dt * (Kdrift+K_t_sparse), a_t)
+        a_t = expm_multiply(dt * (Adjoint_drift_hamiltonian+K_t_sparse), a_t)
 
         forwardStates.append(a_t)
     return forwardStates
 
 
-def backward_propagate_sparse(a_target, control_pulses, dt, KDrift, Kcontrol):
+def backward_propagate_sparse(a_target, control_pulses, dt, Adjoint_drift_hamiltonian, adjoint_control_matricies):
     """Same as forward propogating vector but reversed calcualtions then reversing the list at the end to match time=0 at index 0"""
 
     lambda_t = np.copy(a_target)
@@ -96,9 +97,9 @@ def backward_propagate_sparse(a_target, control_pulses, dt, KDrift, Kcontrol):
     
     # Iterate through pulses in reverse
     for coeffs in reversed(control_pulses):
-        K_t_sparse = Kupdate(Kcontrol, coeffs)
+        K_t_sparse = Kupdate(adjoint_control_matricies, coeffs)
         # Propagate backwards using -dt
-        lambda_t = expm_multiply(-dt * (KDrift+K_t_sparse), lambda_t)
+        lambda_t = expm_multiply(-dt * (Adjoint_drift_hamiltonian+K_t_sparse), lambda_t)
         
         backward_states.append(lambda_t)
 
@@ -107,10 +108,15 @@ def backward_propagate_sparse(a_target, control_pulses, dt, KDrift, Kcontrol):
     return backward_states
 
 
+
 def gradientCalc(timestep, Kdrift ,Kcontrol, forwardprop, backwardprop, control_pulses, numbins, timeconfig):
     """
-    Calculates the gradient using the second-order approximation.
+    Calculates the gradient using an analytic second-order approximation.
     Reconstructs K_l on the fly by adding the drift and active controls.
+
+    input:
+        
+
     """
     #number of time steps
     steps = len(control_pulses)

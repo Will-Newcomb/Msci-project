@@ -38,14 +38,19 @@ def main(Nqubits,time,targetcoeff,task_id):
     full_algebra_dict = {**DriftAlgebra_dict, **controlAlgebra_dict}
     lieAlgebradict = dla.DLA(full_algebra_dict)
     index_map, pauliLiearray = dla.convert(lieAlgebradict)
+    #so now we have a control algebra list in order, a drift algebra set in order and a full lie algebrea set in order with the 2 previous lists at the begngging
 
     #create the basis set of the K matrix needs index map to make strcture constants as dicontary loopkups and vectorised calculations 
     #outputs a list of matrices in order of the contol list and dimensional order of the pualiliearray/index map
 
     K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
     K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
-    #summing all the drift k matrices
+    #so these take the ordered lists and oupt adjoint reps in the same order ie we have the same order of the control varibles as we starrted with
+    #as long as the k control matrices are in the same order as the origional control list we can pull the control values and match them right
+    #for the operator content of the invarient op every sparce matrix is in order of index map and nothing gets mixed up so the A vectors basis is index map 
 
+
+    #summing all the drift k matrices
     kDrift = sum(K_drift_matrices) * DriftCoeff
 
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
@@ -64,7 +69,7 @@ def main(Nqubits,time,targetcoeff,task_id):
 
 
     num_controls = len(controlAlgebra_list)
-    target_infidelity = 1e-10
+    target_infidelity = 1e-8
 
 
     initial_pulses = np.random.uniform(-1, 1, size=(NumBins, len(controlAlgebra_list)))
@@ -248,3 +253,5 @@ if __name__ == "__main__":
             #need to also make sure we chnage the random seed dist for each parrallel run
             #need to chnage seed dist for each qubit number
             main(j,k,targetcoeff,task_id)
+
+#Current setup find tmin for a unifrom distbrution varying the target after finding tmin 

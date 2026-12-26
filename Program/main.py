@@ -6,6 +6,7 @@ from datetime import datetime
 import pandas as pd
 from pathlib import Path
 import json
+from concurrent.futures import ProcessPoolExecutor
 
 import Config as cfg
 import Tools.Tools as Tools
@@ -14,7 +15,8 @@ import MatrixVer.Simulation as Simulation
 
 # Assuming you already have: a_init, a_target, dt, Kdrift, Kcontrol, steps, num_controls
 # and initial_pulses (your 1D starting array for minimize)
-
+OUTPUT_DIR = Path(__file__).resolve().parent / "output"
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 def main(Nqubits,time,targetcoeff,task_id,seed):
     Config = cfg.get_config(Nqubits,time,targetcoeff)
@@ -69,7 +71,7 @@ def main(Nqubits,time,targetcoeff,task_id,seed):
 
 
     num_controls = len(controlAlgebra_list)
-    target_infidelity = 1e-8
+    target_infidelity = 1e-10
 
 
     initial_pulses = np.random.uniform(-1, 1, size=(NumBins, len(controlAlgebra_list)))
@@ -240,6 +242,41 @@ def Control_CSV(run_id,Nqubits,timeaxis,optimized_pulses,control_csv):
             rows=controlrows
         )
 
+def Generate_adjoint_hamiltonian(Nqubits):
+    Config = cfg.get_config(Nqubits,None,None)
+    activeSystem = Config.activeSystem
+    DriftCoeff = Config.driftCoeff
+
+    # Generate control excluding drift terms
+    controlAlgebra_dict = {i: Pauli(i) for i in Config.controlSets[activeSystem]}
+    controlAlgebra_list = list(controlAlgebra_dict.values())
+
+    #take set of drift terms
+    DriftAlgebra_dict = {i: Pauli(i) for i in Config.driftSets[activeSystem]}
+    DriftAlgebra_list = list(DriftAlgebra_dict.values())
+
+    #generate full DLA by combing the dictonarys and keep a list of them with an index mapping for quick checks
+    full_algebra_dict = {**DriftAlgebra_dict, **controlAlgebra_dict}
+    lieAlgebradict = dla.DLA(full_algebra_dict)
+    index_map, pauliLiearray = dla.convert(lieAlgebradict)
+    #so now we have a control algebra list in order, a drift algebra set in order and a full lie algebrea set in order with the 2 previous lists at the begngging
+
+    #create the basis set of the K matrix needs index map to make strcture constants as dicontary loopkups and vectorised calculations 
+    #outputs a list of matrices in order of the contol list and dimensional order of the pualiliearray/index map
+
+    K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
+    K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
+    #so these take the ordered lists and oupt adjoint reps in the same order ie we have the same order of the control varibles as we starrted with
+    #as long as the k control matrices are in the same order as the origional control list we can pull the control values and match them right
+    #for the operator content of the invarient op every sparce matrix is in order of index map and nothing gets mixed up so the A vectors basis is index map 
+
+    #summing all the drift k matrices
+    kDrift = sum(K_drift_matrices) * DriftCoeff
+
+    return kDrift, K_control_matrices
+
+
+"""
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -260,5 +297,28 @@ if __name__ == "__main__":
             #need to also make sure we chnage the random seed dist for each parrallel run
             #need to chnage seed dist for each qubit number
             main(j,k,targetcoeff,task_id,seed)
+            """
 
 #Current setup find tmin for a unifrom distbrution varying the target after finding tmin 
+
+
+if __name__ == "__main__":
+    for j in range(6,11,1):
+        expectedmintime = (j*0.3)+0.15
+        lowerbound = expectedmintime-0.2
+        upperbound = expectedmintime+0.2
+
+        #random seed and number generator for reproducabilty
+        ss = np.random.SeedSequence()
+        seed = str(ss.entropy)
+        rng = np.random.default_rng(ss)
+        targetcoeff = rng.uniform(-1,1,(j-1))
+
+        task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        with ProcessPoolExecutor(max_workers=10) as ex:
+            futures = [
+                ex.submit(main, j, k, targetcoeff, task_id,seed)
+                for k in np.linspace(lowerbound, upperbound, 10)
+            ]
+            for f in futures:
+                f.result()  # raises immediately if any worker crashed

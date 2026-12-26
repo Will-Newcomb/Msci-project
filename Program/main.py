@@ -13,7 +13,7 @@ import Tools.Tools as Tools
 import MatrixVer.DLA_Cartan_Strcture as dla
 import MatrixVer.Simulation as Simulation 
 
-# Assuming you already have: a_init, a_target, dt, Kdrift, Kcontrol, steps, num_controls
+# Assuming you already have: a_init, a_target, dt, adjoint_drift_hamtiltonian, Kcontrol, steps, num_controls
 # and initial_pulses (your 1D starting array for minimize)
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -45,15 +45,14 @@ def main(Nqubits,time,targetcoeff,task_id,seed):
     #create the basis set of the K matrix needs index map to make strcture constants as dicontary loopkups and vectorised calculations 
     #outputs a list of matrices in order of the contol list and dimensional order of the pualiliearray/index map
 
-    K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
-    K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
+    adjoint_drift_matrices = Simulation.adjoint_matrices_creation(DriftAlgebra_list, pauliLiearray, index_map)
+    adjoint_control_matrices = Simulation.adjoint_matrices_creation(controlAlgebra_list, pauliLiearray, index_map)
     #so these take the ordered lists and oupt adjoint reps in the same order ie we have the same order of the control varibles as we starrted with
     #as long as the k control matrices are in the same order as the origional control list we can pull the control values and match them right
     #for the operator content of the invarient op every sparce matrix is in order of index map and nothing gets mixed up so the A vectors basis is index map 
 
-
     #summing all the drift k matrices
-    kDrift = sum(K_drift_matrices) * DriftCoeff
+    adjoint_drift_hamtiltonian = sum(adjoint_drift_matrices) * DriftCoeff
 
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
 
@@ -71,7 +70,7 @@ def main(Nqubits,time,targetcoeff,task_id,seed):
 
 
     num_controls = len(controlAlgebra_list)
-    target_infidelity = 1e-10
+    target_infidelity = 1e-5
 
 
     initial_pulses = np.random.uniform(-1, 1, size=(NumBins, len(controlAlgebra_list)))
@@ -97,7 +96,7 @@ def main(Nqubits,time,targetcoeff,task_id,seed):
 
     #current guess for the hinge setup need to move to config
     try:
-        with tqdm(total=1500, desc="Optimizing", unit="iter",disable=True) as pbar:
+        with tqdm(total=1500, desc="Optimizing", unit="iter",disable=False) as pbar:
 
             def stop_callback(intermediate_result):
                 infidelity = intermediate_result.fun
@@ -111,7 +110,7 @@ def main(Nqubits,time,targetcoeff,task_id,seed):
                     a0 = irr[NumBins * num_controls:-1]
                     a0 = a0
                     dt = irr[-1] / NumBins
-                    state = Simulation.propagate_operator_sparse(a0, pulses, dt, kDrift, K_control_matrices)[-1]
+                    state = Simulation.propogate_invarient_operator_sparse(a0, pulses, dt, adjoint_drift_hamtiltonian, adjoint_control_matrices)[-1]
 
                 #sets of data to save
                 history.append([
@@ -132,7 +131,7 @@ def main(Nqubits,time,targetcoeff,task_id,seed):
             result = minimize(
                 fun=Simulation.optimizationloop,
                 x0=totalInitalGuesses,
-                args=(TargetVector, kDrift, K_control_matrices, NumBins, num_controls, cartanidx, configint, Config.Timeopt, target_infidelity, Config.alpha),
+                args=(TargetVector, adjoint_drift_hamtiltonian, adjoint_control_matrices, NumBins, cartanidx, configint, Config.Timeopt, target_infidelity, Config.alpha),
                 method='L-BFGS-B',
                 jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
                 callback=stop_callback,
@@ -264,19 +263,18 @@ def Generate_adjoint_hamiltonian(Nqubits):
     #create the basis set of the K matrix needs index map to make strcture constants as dicontary loopkups and vectorised calculations 
     #outputs a list of matrices in order of the contol list and dimensional order of the pualiliearray/index map
 
-    K_drift_matrices = Simulation.KCreation(DriftAlgebra_list, pauliLiearray, index_map)
-    K_control_matrices = Simulation.KCreation(controlAlgebra_list, pauliLiearray, index_map)
+    adjoint_drift_matrices = Simulation.adjoint_matrices_creation(DriftAlgebra_list, pauliLiearray, index_map)
+    adjoint_control_matrices = Simulation.adjoint_matrices_creation(controlAlgebra_list, pauliLiearray, index_map)
     #so these take the ordered lists and oupt adjoint reps in the same order ie we have the same order of the control varibles as we starrted with
     #as long as the k control matrices are in the same order as the origional control list we can pull the control values and match them right
     #for the operator content of the invarient op every sparce matrix is in order of index map and nothing gets mixed up so the A vectors basis is index map 
 
     #summing all the drift k matrices
-    kDrift = sum(K_drift_matrices) * DriftCoeff
+    adjoint_drift_hamtiltonian = sum(adjoint_drift_matrices) * DriftCoeff
 
-    return kDrift, K_control_matrices
+    return adjoint_drift_hamtiltonian, adjoint_control_matrices
 
 
-"""
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -297,11 +295,10 @@ if __name__ == "__main__":
             #need to also make sure we chnage the random seed dist for each parrallel run
             #need to chnage seed dist for each qubit number
             main(j,k,targetcoeff,task_id,seed)
-            """
 
 #Current setup find tmin for a unifrom distbrution varying the target after finding tmin 
 
-
+"""
 if __name__ == "__main__":
     for j in range(6,11,1):
         expectedmintime = (j*0.3)+0.15
@@ -322,3 +319,4 @@ if __name__ == "__main__":
             ]
             for f in futures:
                 f.result()  # raises immediately if any worker crashed
+                """

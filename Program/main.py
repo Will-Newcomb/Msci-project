@@ -20,7 +20,7 @@ import MatrixVer.Simulation as Simulation
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcontrolguess=None):
+def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcontrolguess=None, kick =False):
     config = cfg.get_config(n_qubits, time, target_coeff,numbins,target)
     total_time = config.total_time
     num_bins = config.num_bins
@@ -46,16 +46,21 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
     num_controls = len(control_algebra_list)
 
 
+    cartanset = config.cartan_sets[active_system]
+    cartanidx = np.array([index_map[term] for term in cartanset])
+
     target_coeff = config.target_coeffs[target_op]
     target_coeff = target_coeff/np.linalg.norm(target_coeff)
     target_vector = Tools.vectorMaker(config.target_sets[target_op], target_coeff, pauli_lie_array, index_map)
 
     #RANDOM NUMBERS HERE MIGHT HAVE SOMETHIGN IMPORT WITH TI
+    rng = np.random.default_rng()
+
     if initalcontrolguess is None:
-        initial_pulses = np.random.uniform(-0.1, 0.1, size=(num_bins, len(control_algebra_list))) #CHECK THE RANGE OF INTIAAL GUEESES
+        initial_pulses = rng.uniform(-0.1, 0.1, size=(num_bins, len(control_algebra_list))) #CHECK THE RANGE OF INTIAAL GUEESES
         flat_initial_guess = initial_pulses.flatten()
         if configint is True:
-            starting_vector = Tools.vectorMaker(config.cartan_sets[active_system], np.random.uniform(-1, 1, len(config.cartan_sets[active_system])), pauli_lie_array, index_map)
+            starting_vector = Tools.vectorMaker(config.cartan_sets[active_system], rng.uniform(-1, 1, len(config.cartan_sets[active_system])), pauli_lie_array, index_map)
         else:
             starting_vector = Tools.vectorMaker(config.starting_vector_terms, config.starting_vector_coeff, pauli_lie_array, index_map)
         total_initial_guesses = np.append(flat_initial_guess, starting_vector)
@@ -63,12 +68,22 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
     else:
         starting_vector = initalcontrolguess[num_controls*num_bins:]
         total_initial_guesses = np.append(initalcontrolguess,time)
+
+    if kick is True and configint is True:
+          # fresh entropy per worker; pass a spawned seed for reproducibility
+        n_pulse = num_controls * num_bins
+
+        perturbedcontrol = total_initial_guesses[:n_pulse] * rng.uniform(0.95, 1.05, n_pulse)
+        perturbedtstart = starting_vector.copy()
+        perturbedtstart[cartanidx] *= rng.uniform(0.95, 1.05, len(cartanidx))
+
+        starting_vector = perturbedtstart
+        total_initial_guesses = np.concatenate([perturbedcontrol, perturbedtstart, [total_initial_guesses[-1]]])
+
     #THIS HAS TOTAL TIME IN IT ATM
     #THERES NO POINT KEEPING AN INITAL CONTROL GUESS IF YOU RANDOMINSE THE INITAL STARTING POINT
     #SO THIS EIITHER TAKES BOTH STARTING POINT AND CONTROL GUESS OR RANDOMNLY GENERATES BOTH
 
-    cartanset = config.cartan_sets[active_system]
-    cartanidx = np.array([index_map[term] for term in cartanset])
 
     history = []
     columns = ["run_id", "Nqubits", "step", "infidelity", *index_map.keys()]
@@ -299,7 +314,7 @@ if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    n_workers = 10
+    n_workers = 1
     infil_tol = 1e-6
     coarse_bins = 20
     fine_bins = 150
@@ -310,7 +325,7 @@ if __name__ == "__main__":
         expectedmintime = (j * 0.3) + 0.15
         lowerbound = expectedmintime - 0.2
         upperbound = expectedmintime + 0.2
-        warmstarttimes = np.linspace(upperbound,upperbound*2,5)
+        warmstarttimes = np.linspace(upperbound,upperbound*2,10)
 
 
         ss = np.random.SeedSequence()
@@ -319,16 +334,18 @@ if __name__ == "__main__":
         targetcoeff = rng.uniform(-1, 1, (j - 1))
 
 
-        task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        base_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        task_id = f"COARSE_{base_id}"
         warmstart = None
+        kick=False
 
 
         for warmstarttime in reversed(warmstarttimes):
             with ProcessPoolExecutor(max_workers=n_workers) as ex:
                 # Stage 1: parallel runs above upperbound to find a warm start
                 warmstart_futures = [
-                    ex.submit(main, j, warmstarttime, targetcoeff, task_id, seed, coarse_bins, infil_tol ,warmstart)
-                    for i in np.ones(n_workers)
+                    ex.submit(main, j, warmstarttime, targetcoeff, task_id, seed, coarse_bins, infil_tol ,warmstart,kick= (kick and i!=0))
+                    for i in range(n_workers)
                 ]
 
                 converged = []
@@ -340,13 +357,16 @@ if __name__ == "__main__":
                         converged.append((iterations, result[:-1]))
 
                 if converged:
-                    best_iteratoin, warmstart = min(converged, key=lambda item: item[0])
+                    _, warmstart = min(converged, key=lambda item: item[0])
+                    kick = True
 
         control_coeff = warmstart[0:coarse_bins*j*numcontrols].reshape((coarse_bins*j, numcontrols))
         control_coeff = coarse_to_fine(control_coeff,coarse_bins*j,fine_bins*j)
         warmstart=np.append(control_coeff.flatten(),warmstart[coarse_bins*j*numcontrols:])
 
-        task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+
+        base_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        task_id = f"FINE_{base_id}"
         with ProcessPoolExecutor(max_workers=n_workers) as ex: 
             # Stage 2: parallel quantum speed-limit sweep using the best warm start
             times = np.linspace(lowerbound, upperbound, n_workers)

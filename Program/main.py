@@ -4,10 +4,11 @@ from datetime import datetime
 
 import numpy as np
 from scipy.optimize import minimize
+from scipy.interpolate import CubicSpline
 from qiskit.quantum_info import Pauli
 from tqdm import tqdm
 import pandas as pd
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import Config as cfg
 import Tools.Tools as Tools
@@ -19,72 +20,55 @@ import MatrixVer.Simulation as Simulation
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-def main(n_qubits, time, target_coeff, task_id, seed):
-    config = cfg.get_config(n_qubits, time, target_coeff)
+def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcontrolguess=None):
+    config = cfg.get_config(n_qubits, time, target_coeff,numbins,target)
     total_time = config.total_time
     num_bins = config.num_bins
     active_system = config.active_system
     drift_coeff = config.drift_coeff
     target_op = config.target
     configint = config.initial
+    target_infidelity = config.target_infidelity
+    maxiter = config.maxiter
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
-    # Generate control excluding drift terms
-    control_algebra_dict = {i: Pauli(i) for i in config.control_sets[active_system]}
-    control_algebra_list = list(control_algebra_dict.values())
-
-    #take set of drift terms
-    drift_algebra_dict = {i: Pauli(i) for i in config.drift_sets[active_system]}
-    drift_algebra_list = list(drift_algebra_dict.values())
-
-    #generate full DLA by combing the dictonarys and keep a list of them with an index mapping for quick checks
-    full_algebra_dict = {**drift_algebra_dict, **control_algebra_dict}
-    lie_algebra_dict = dla.DLA(full_algebra_dict)
-    index_map, pauli_lie_array = dla.convert(lie_algebra_dict)
-    #so now we have a control algebra list in order, a drift algebra set in order and a full lie algebrea set in order with the 2 previous lists at the begngging
-
-    #create the basis set of the K matrix needs index map to make strcture constants as dicontary loopkups and vectorised calculations 
-    #outputs a list of matrices in order of the contol list and dimensional order of the pualiliearray/index map
+    index_map, pauli_lie_array, drift_algebra_list, control_algebra_list = generare_dla(config)
 
     adjoint_drift_matrices = Simulation.adjoint_matrices_creation(drift_algebra_list, pauli_lie_array, index_map)
     adjoint_control_matrices = Simulation.adjoint_matrices_creation(control_algebra_list, pauli_lie_array, index_map)
+    adjoint_drift_hamiltonian = sum(adjoint_drift_matrices) * drift_coeff
+
     #so these take the ordered lists and oupt adjoint reps in the same order ie we have the same order of the control varibles as we starrted with
     #as long as the k control matrices are in the same order as the origional control list we can pull the control values and match them right
     #for the operator content of the invarient op every sparce matrix is in order of index map and nothing gets mixed up so the A vectors basis is index map 
-
     #summing all the drift k matrices
-    adjoint_drift_hamiltonian = sum(adjoint_drift_matrices) * drift_coeff
-
     #creat the starting objects of the evolution takes index map to match our chosen elements to the right location
-
-
-    if configint is True:
-        starting_vector = Tools.vectorMaker(config.cartan_sets[active_system], np.random.uniform(-0.1, 0.1, len(config.cartan_sets[active_system])), pauli_lie_array, index_map)
-        #DO NOT NORMALISE THE VECTORS THEY ARE NOT STATE VECTORS BUT A VECTOR OF COEFFICANTS!!
-    else:
-        starting_vector = Tools.vectorMaker(config.starting_vector_terms, config.starting_vector_coeff, pauli_lie_array, index_map)
+    num_controls = len(control_algebra_list)
 
 
     target_coeff = config.target_coeffs[target_op]
     target_coeff = target_coeff/np.linalg.norm(target_coeff)
     target_vector = Tools.vectorMaker(config.target_sets[target_op], target_coeff, pauli_lie_array, index_map)
 
-
-    num_controls = len(control_algebra_list)
-    target_infidelity = 1e-10
-
-
-    initial_pulses = np.random.uniform(-1, 1, size=(num_bins, len(control_algebra_list)))
-    flat_initial_guess = initial_pulses.flatten()
-
-    total_initial_guesses = np.append(flat_initial_guess, starting_vector)
-    total_initial_guesses = np.append(total_initial_guesses, total_time)
-
-
+    #RANDOM NUMBERS HERE MIGHT HAVE SOMETHIGN IMPORT WITH TI
+    if initalcontrolguess is None:
+        initial_pulses = np.random.uniform(-0.1, 0.1, size=(num_bins, len(control_algebra_list))) #CHECK THE RANGE OF INTIAAL GUEESES
+        flat_initial_guess = initial_pulses.flatten()
+        if configint is True:
+            starting_vector = Tools.vectorMaker(config.cartan_sets[active_system], np.random.uniform(-1, 1, len(config.cartan_sets[active_system])), pauli_lie_array, index_map)
+        else:
+            starting_vector = Tools.vectorMaker(config.starting_vector_terms, config.starting_vector_coeff, pauli_lie_array, index_map)
+        total_initial_guesses = np.append(flat_initial_guess, starting_vector)
+        total_initial_guesses = np.append(total_initial_guesses, total_time)
+    else:
+        starting_vector = initalcontrolguess[num_controls*num_bins:]
+        total_initial_guesses = np.append(initalcontrolguess,time)
+    #THIS HAS TOTAL TIME IN IT ATM
+    #THERES NO POINT KEEPING AN INITAL CONTROL GUESS IF YOU RANDOMINSE THE INITAL STARTING POINT
+    #SO THIS EIITHER TAKES BOTH STARTING POINT AND CONTROL GUESS OR RANDOMNLY GENERATES BOTH
 
     cartanset = config.cartan_sets[active_system]
     cartanidx = np.array([index_map[term] for term in cartanset])
-
 
     history = []
     columns = ["run_id", "Nqubits", "step", "infidelity", *index_map.keys()]
@@ -95,9 +79,9 @@ def main(n_qubits, time, target_coeff, task_id, seed):
     summary_csv = str(OUTPUT_DIR / f"optimization_summary_{summary_tag}.csv")
     control_csv = str(OUTPUT_DIR / f"optimization_control_{file_tag}.csv")
 
-    #current guess for the hinge setup need to move to config
+    
     try:
-        with tqdm(total=1500, desc="Optimizing", unit="iter",disable=False) as pbar:
+        with tqdm(total=maxiter, desc="Optimizing", unit="iter",disable=False) as pbar:
 
             def stop_callback(intermediate_result):
                 infidelity = intermediate_result.fun
@@ -139,7 +123,7 @@ def main(n_qubits, time, target_coeff, task_id, seed):
                 options={
                         "gtol": 1e-12,  # Lowered from default 1e-5 so it keeps optimizing past 0.1
                         "ftol": 1e-14,  # Lowered from default 2.22e-9
-                        "maxiter": 1500,  # Give it enough iterations to reach the true minimum
+                        "maxiter": maxiter,  # Give it enough iterations to reach the true minimum
                         "maxfun": 10000,
                     }
                     )
@@ -195,6 +179,8 @@ def main(n_qubits, time, target_coeff, task_id, seed):
     Summary_CSV(task_id, run_id, n_qubits, result, final_infidelity, stateinfil, result_final_time, scalarfactor, match, numericalgap, analyticalgap, summary_csv, target_coeff, seed)
     #Control_CSV(run_id, n_qubits, timeaxis, optimized_pulses, control_csv)
 
+    return result, final_infidelity, num_controls
+
 
 def Summary_CSV(task_id, run_id, n_qubits, result, final_infidelity, stateinfil, result_final_time, scalarfactor, match, numericalgap, analyticalgap, summary_csv, target_coeff, seed):
     summary_row = {     
@@ -242,10 +228,9 @@ def Control_CSV(run_id, n_qubits, timeaxis, optimized_pulses, control_csv):
             rows=controlrows
         )
 
-def Generate_adjoint_hamiltonian(n_qubits):
-    config = cfg.get_config(n_qubits, None, None)
+
+def generare_dla(config):
     active_system = config.active_system
-    drift_coeff = config.drift_coeff
 
     # Generate control excluding drift terms
     control_algebra_dict = {i: Pauli(i) for i in config.control_sets[active_system]}
@@ -261,20 +246,18 @@ def Generate_adjoint_hamiltonian(n_qubits):
     index_map, pauli_lie_array = dla.convert(lie_algebra_dict)
     #so now we have a control algebra list in order, a drift algebra set in order and a full lie algebrea set in order with the 2 previous lists at the begngging
 
-    #create the basis set of the K matrix needs index map to make strcture constants as dicontary loopkups and vectorised calculations 
-    #outputs a list of matrices in order of the contol list and dimensional order of the pualiliearray/index map
 
-    adjoint_drift_matrices = Simulation.adjoint_matrices_creation(drift_algebra_list, pauli_lie_array, index_map)
-    adjoint_control_matrices = Simulation.adjoint_matrices_creation(control_algebra_list, pauli_lie_array, index_map)
-    #so these take the ordered lists and oupt adjoint reps in the same order ie we have the same order of the control varibles as we starrted with
-    #as long as the k control matrices are in the same order as the origional control list we can pull the control values and match them right
-    #for the operator content of the invarient op every sparce matrix is in order of index map and nothing gets mixed up so the A vectors basis is index map 
+    return index_map, pauli_lie_array, drift_algebra_list, control_algebra_list
 
-    #summing all the drift k matrices
-    adjoint_drift_hamiltonian = sum(adjoint_drift_matrices) * drift_coeff
+def coarse_to_fine(controlpulses, oldbins, newbins):
+    # Use bin centers normalized to [0, 1] so endpoints don't drift or extrapolate
+    #needs reshaped control pulses
+    old_x = np.linspace(0, 1, oldbins)
+    new_x = np.linspace(0, 1, newbins)
 
-    return adjoint_drift_hamiltonian, adjoint_control_matrices
-
+    # axis=0 interpolates along the time-bin axis for every control channel at once
+    spline = CubicSpline(old_x, controlpulses, axis=0, bc_type='natural')
+    return spline(new_x)
 """
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
@@ -289,33 +272,87 @@ if __name__ == "__main__":
         seed = str(ss.entropy)
         rng = np.random.default_rng(ss)
         targetcoeff = rng.uniform(-1,1,(j-1))
-
+        warmstart = None
         task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        for k in np.linspace(lowerbound,upperbound,10):
+
+
+        result,infil,_ = main(j,4,targetcoeff,task_id,seed, 20,target,warmstart)
+        result = result.x
+        if infil<=1e-6:
+            warmstart = result[:-1] # comment out if you dont want warm starting
+        
+        for k in reversed(np.linspace(lowerbound,upperbound,10)):
             #need to make sure for each quantum speed limit test we keep the same random seed dist
             #need to also make sure we chnage the random seed dist for each parrallel run
             #need to chnage seed dist for each qubit number
-            main(j,k,targetcoeff,task_id,seed)
+            result,infil,_ = main(j,k,targetcoeff,task_id,seed, 20,target,warmstart)
+            result = result.x
+            if infil<=1e-6:
+                warmstart = result[:-1] # comment out if you dont want warm starting
 """
+
+#[0.6812058258357233, 0.21605029843051915, 0.49898351379220446, 0.12110209414260246, -0.4750059232824524]
 #Current setup find tmin for a unifrom distbrution varying the target after finding tmin 
 
-if __name__ == "__main__":
-    for j in range(6,11,1):
-        expectedmintime = (j*0.3)+0.15
-        lowerbound = expectedmintime-0.2
-        upperbound = expectedmintime+0.2
 
-        #random seed and number generator for reproducabilty
+if __name__ == "__main__":
+    OUTPUT_DIR = Path(__file__).resolve().parent / "output"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    n_workers = 10
+    infil_tol = 1e-6
+    coarse_bins = 20
+    fine_bins = 150
+    fine_infil_target = 1e-10
+    #note actaul bins is bins*nqubits
+
+    for j in range(6, 11, 1):
+        expectedmintime = (j * 0.3) + 0.15
+        lowerbound = expectedmintime - 0.2
+        upperbound = expectedmintime + 0.2
+        warmstarttimes = np.linspace(upperbound,upperbound*2,5)
+
+
         ss = np.random.SeedSequence()
         seed = str(ss.entropy)
         rng = np.random.default_rng(ss)
-        targetcoeff = rng.triangular(-1,0,1,(j-1))
+        targetcoeff = rng.uniform(-1, 1, (j - 1))
+
 
         task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        with ProcessPoolExecutor(max_workers=10) as ex:
-            futures = [
-                ex.submit(main, j, k, targetcoeff, task_id,seed)
-                for k in np.linspace(lowerbound, upperbound, 10)
+        warmstart = None
+
+
+        for warmstarttime in reversed(warmstarttimes):
+            with ProcessPoolExecutor(max_workers=n_workers) as ex:
+                # Stage 1: parallel runs above upperbound to find a warm start
+                warmstart_futures = [
+                    ex.submit(main, j, warmstarttime, targetcoeff, task_id, seed, coarse_bins, infil_tol ,warmstart)
+                    for i in np.ones(n_workers)
+                ]
+
+                converged = []
+                for f in as_completed(warmstart_futures):
+                    result, infil ,numcontrols= f.result()  # raises immediately if any worker crashed
+                    iterations = result.nit
+                    result = result.x
+                    if infil <= infil_tol:
+                        converged.append((iterations, result[:-1]))
+
+                if converged:
+                    best_iteratoin, warmstart = min(converged, key=lambda item: item[0])
+
+        control_coeff = warmstart[0:coarse_bins*j*numcontrols].reshape((coarse_bins*j, numcontrols))
+        control_coeff = coarse_to_fine(control_coeff,coarse_bins*j,fine_bins*j)
+        warmstart=np.append(control_coeff.flatten(),warmstart[coarse_bins*j*numcontrols:])
+
+        task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        with ProcessPoolExecutor(max_workers=n_workers) as ex: 
+            # Stage 2: parallel quantum speed-limit sweep using the best warm start
+            times = np.linspace(lowerbound, upperbound, n_workers)
+            sweep_futures = [
+                ex.submit(main, j, k, targetcoeff, task_id, seed, fine_bins,fine_infil_target,warmstart)
+                for k in times
             ]
-            for f in futures:
-                f.result()  # raises immediately if any worker crashed
+            for f in as_completed(sweep_futures):
+                f.result()  

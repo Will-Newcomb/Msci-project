@@ -67,18 +67,20 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
         total_initial_guesses = np.append(total_initial_guesses, total_time)
     else:
         starting_vector = initalcontrolguess[num_controls*num_bins:]
-        total_initial_guesses = np.append(initalcontrolguess,time)
+        total_initial_guesses = np.append(initalcontrolguess,total_time)
 
     if kick is True and configint is True:
-          # fresh entropy per worker; pass a spawned seed for reproducibility
         n_pulse = num_controls * num_bins
 
-        perturbedcontrol = total_initial_guesses[:n_pulse] * rng.uniform(0.95, 1.05, n_pulse)
-        perturbedtstart = starting_vector.copy()
-        perturbedtstart[cartanidx] *= rng.uniform(0.95, 1.05, len(cartanidx))
+        #perturbedcontrol = total_initial_guesses[:n_pulse] * rng.uniform(0.95, 1.05, n_pulse)
+        #perturbedtstart = starting_vector.copy()
+        #perturbedtstart[cartanidx] *= rng.uniform(0.95, 1.05, len(cartanidx))
+
+        perturbedcontrol = control_coeff_perturb(total_initial_guesses[:n_pulse],num_bins,num_controls,rng)
+        perturbedtstart = inital_invarient_perturb(starting_vector,cartanidx,rng)
 
         starting_vector = perturbedtstart
-        total_initial_guesses = np.concatenate([perturbedcontrol, perturbedtstart, [total_initial_guesses[-1]]])
+        total_initial_guesses = np.concatenate([perturbedcontrol, perturbedtstart, [total_time]])
 
     #THIS HAS TOTAL TIME IN IT ATM
     #THERES NO POINT KEEPING AN INITAL CONTROL GUESS IF YOU RANDOMINSE THE INITAL STARTING POINT
@@ -96,7 +98,7 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
 
     
     try:
-        with tqdm(total=maxiter, desc="Optimizing", unit="iter",disable=False) as pbar:
+        with tqdm(total=maxiter, desc="Optimizing", unit="iter",disable=True) as pbar:
 
             def stop_callback(intermediate_result):
                 infidelity = intermediate_result.fun
@@ -273,6 +275,52 @@ def coarse_to_fine(controlpulses, oldbins, newbins):
     # axis=0 interpolates along the time-bin axis for every control channel at once
     spline = CubicSpline(old_x, controlpulses, axis=0, bc_type='natural')
     return spline(new_x)
+
+
+def inital_invarient_perturb(invarient,cartanidx,rng):
+        #pulling out ones we can perturb and making a perutbation
+        invarient = invarient.copy()
+        cartanset = invarient[cartanidx]
+        norm = np.linalg.norm(cartanset)
+        delta = rng.normal(0.0, 1.0, size=len(cartanidx))
+
+        #pertubation by guasian noise scaled by the norm. norm on top so ibgger vectors get bigger kicks
+        #divion by lencartanidx is to stop scaling with chnaging cartan size
+        cartanset = cartanset + (0.1*norm/np.sqrt(len(cartanidx))) * delta
+
+        #rescaling the vector to keep it the same norm ie only a rotation
+        new_norm = np.linalg.norm(cartanset)
+        invarient[cartanidx] = cartanset * (norm / new_norm)
+        return invarient
+
+def control_coeff_perturb(flat_pulses,num_bins,num_controls ,rng):
+
+    pulses2D= flat_pulses.copy().reshape((num_bins, num_controls))
+
+    # Scale kick relative to each channel's RMS (with a floor so quiet channels can wake up)
+    #find the maxium between the mean of each control and the global meam ie so chekc wether something is not on and turn it on 
+    global_rms = np.sqrt(np.mean(pulses2D ** 2))
+    ch_rms = np.sqrt(np.mean(pulses2D ** 2, axis=0, keepdims=True))
+
+    #so for each control we have a scale to kick by and for ones we very low scale we use the global scale 
+    pulse_scale = np.maximum(ch_rms, 0.1 * global_rms)
+
+    # the time location at the centre of each bin
+    t = (np.arange(num_bins) + 0.5) / num_bins
+    #making a 2d array of a list of numbers
+    k = np.arange(6)[None, :]
+    #makes the fourrier modes pitk
+    basis = np.cos(np.pi * t[:, None] * k)
+    basis[:, 1:] *= np.sqrt(2.0)
+
+    # Bias toward lower frequencies, normalized so expected noise RMS == kick_scale * pulse_scale
+    weights = 1.0 / (np.arange(6) + 1.0)
+    weights /= np.linalg.norm(weights)
+
+    coeffs = rng.normal(0.0, 1.0, size=(6, num_controls))
+    pulses2D += 0.1 * pulse_scale * ((basis * weights[None, :]) @ coeffs)
+
+    return pulses2D.flatten()
 """
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
@@ -314,7 +362,7 @@ if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    n_workers = 1
+    n_workers = 10
     infil_tol = 1e-6
     coarse_bins = 20
     fine_bins = 150
@@ -344,7 +392,7 @@ if __name__ == "__main__":
             with ProcessPoolExecutor(max_workers=n_workers) as ex:
                 # Stage 1: parallel runs above upperbound to find a warm start
                 warmstart_futures = [
-                    ex.submit(main, j, warmstarttime, targetcoeff, task_id, seed, coarse_bins, infil_tol ,warmstart,kick= (kick and i!=0))
+                    ex.submit(main, j, warmstarttime, targetcoeff, task_id, seed, coarse_bins, infil_tol ,warmstart, kick= (kick and i!=0))
                     for i in range(n_workers)
                 ]
 
@@ -363,7 +411,6 @@ if __name__ == "__main__":
         control_coeff = warmstart[0:coarse_bins*j*numcontrols].reshape((coarse_bins*j, numcontrols))
         control_coeff = coarse_to_fine(control_coeff,coarse_bins*j,fine_bins*j)
         warmstart=np.append(control_coeff.flatten(),warmstart[coarse_bins*j*numcontrols:])
-
 
         base_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         task_id = f"FINE_{base_id}"

@@ -22,6 +22,8 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcontrolguess=None, kick =False):
     config = cfg.get_config(n_qubits, time, target_coeff,numbins,target)
+    n_qubits = config.n_qubits
+    
     total_time = config.total_time
     num_bins = config.num_bins
     active_system = config.active_system
@@ -196,7 +198,7 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
     Summary_CSV(task_id, run_id, n_qubits, result, final_infidelity, stateinfil, result_final_time, scalarfactor, match, numericalgap, analyticalgap, summary_csv, target_coeff, seed)
     #Control_CSV(run_id, n_qubits, timeaxis, optimized_pulses, control_csv)
 
-    return result, final_infidelity, num_controls
+    return result, final_infidelity, num_controls, stateinfil
 
 
 def Summary_CSV(task_id, run_id, n_qubits, result, final_infidelity, stateinfil, result_final_time, scalarfactor, match, numericalgap, analyticalgap, summary_csv, target_coeff, seed):
@@ -362,7 +364,7 @@ if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    n_workers = 10
+    n_workers = 16
     infil_tol = 1e-6
     coarse_bins = 20
     fine_bins = 150
@@ -372,7 +374,7 @@ if __name__ == "__main__":
     for j in range(6, 11, 1):
         expectedmintime = (j * 0.3) + 0.15
         lowerbound = expectedmintime - 0.2
-        upperbound = expectedmintime + 0.2
+        upperbound = expectedmintime + 0.7
         warmstarttimes = np.linspace(upperbound,upperbound*2,10)
 
 
@@ -398,11 +400,11 @@ if __name__ == "__main__":
 
                 converged = []
                 for f in as_completed(warmstart_futures):
-                    result, infil ,numcontrols= f.result()  # raises immediately if any worker crashed
+                    result, infil ,numcontrols,statinfil= f.result()  # raises immediately if any worker crashed
                     iterations = result.nit
                     result = result.x
                     if infil <= infil_tol:
-                        converged.append((iterations, result[:-1]))
+                        converged.append((statinfil, result[:-1]))
 
                 if converged:
                     _, warmstart = min(converged, key=lambda item: item[0])

@@ -8,7 +8,7 @@ def get_config(n_qubits, time, target_coeff,numbins,target_infidelity):
     target = "GOAL"
     initial = True
     time_opt = False
-
+    n_qubits = n_qubits
 
     alpha = 0.15
 

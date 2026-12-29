@@ -371,12 +371,16 @@ if __name__ == "__main__":
     fine_infil_target = 1e-10
     #note actaul bins is bins*nqubits
 
-    for j in range(6, 11, 1):
+    for j in range(6, 7, 1):
         expectedmintime = (j * 0.3) + 0.15
         lowerbound = expectedmintime - 0.2
-        upperbound = expectedmintime + 0.7
-        warmstarttimes = np.linspace(upperbound,upperbound*2,10)
+        upperbound = expectedmintime + 1.5
+        #so that the times macth for the warmstarts
+        times = np.linspace(lowerbound, upperbound, n_workers)
+        step = times[1]-times[0]
+        warmstarttimes =np.append(times,[upperbound+step,upperbound+2*step,upperbound+3*step])
 
+        finewarmstartlist = []
 
         ss = np.random.SeedSequence()
         seed = str(ss.entropy)
@@ -389,7 +393,7 @@ if __name__ == "__main__":
         warmstart = None
         kick=False
 
-
+        coarse_by_time = {}
         for warmstarttime in reversed(warmstarttimes):
             with ProcessPoolExecutor(max_workers=n_workers) as ex:
                 # Stage 1: parallel runs above upperbound to find a warm start
@@ -401,26 +405,32 @@ if __name__ == "__main__":
                 converged = []
                 for f in as_completed(warmstart_futures):
                     result, infil ,numcontrols,statinfil= f.result()  # raises immediately if any worker crashed
-                    iterations = result.nit
                     result = result.x
-                    if infil <= infil_tol:
-                        converged.append((statinfil, result[:-1]))
+                    converged.append((infil,statinfil, result[:-1]))
 
-                if converged:
-                    _, warmstart = min(converged, key=lambda item: item[0])
+
+                best_infil,_, best_vec = min(converged, key=lambda item: (item[0] > infil_tol, item[1] if item[1] is not None else item[0], item[0]))
+
+                if best_infil <= infil_tol:
+                    warmstart = best_vec
                     kick = True
+                coarse_by_time[warmstarttime] = best_vec if best_infil <= 10 * infil_tol else warmstart
 
-        control_coeff = warmstart[0:coarse_bins*j*numcontrols].reshape((coarse_bins*j, numcontrols))
-        control_coeff = coarse_to_fine(control_coeff,coarse_bins*j,fine_bins*j)
-        warmstart=np.append(control_coeff.flatten(),warmstart[coarse_bins*j*numcontrols:])
 
+        fine_by_time = {}
+        for t, ws in coarse_by_time.items():
+            if ws is None:
+                fine_by_time[t] = None
+                continue
+            control_coeff = ws[: coarse_bins * j * numcontrols].reshape((coarse_bins * j, numcontrols))
+            control_coeff = coarse_to_fine(control_coeff, coarse_bins * j, fine_bins * j)
+            fine_by_time[t] = np.concatenate([control_coeff.flatten(), ws[coarse_bins * j * numcontrols :]])
         base_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         task_id = f"FINE_{base_id}"
         with ProcessPoolExecutor(max_workers=n_workers) as ex: 
             # Stage 2: parallel quantum speed-limit sweep using the best warm start
-            times = np.linspace(lowerbound, upperbound, n_workers)
             sweep_futures = [
-                ex.submit(main, j, k, targetcoeff, task_id, seed, fine_bins,fine_infil_target,warmstart)
+                ex.submit(main, j, k, targetcoeff, task_id, seed, fine_bins,fine_infil_target,fine_by_time[k])
                 for k in times
             ]
             for f in as_completed(sweep_futures):

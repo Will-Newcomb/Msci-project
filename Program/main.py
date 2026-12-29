@@ -425,6 +425,7 @@ if __name__ == "__main__":
             control_coeff = ws[: coarse_bins * j * numcontrols].reshape((coarse_bins * j, numcontrols))
             control_coeff = coarse_to_fine(control_coeff, coarse_bins * j, fine_bins * j)
             fine_by_time[t] = np.concatenate([control_coeff.flatten(), ws[coarse_bins * j * numcontrols :]])
+
         base_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         task_id = f"FINE_{base_id}"
         with ProcessPoolExecutor(max_workers=n_workers) as ex: 

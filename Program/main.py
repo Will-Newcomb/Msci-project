@@ -58,11 +58,22 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
     #RANDOM NUMBERS HERE MIGHT HAVE SOMETHIGN IMPORT WITH TI
     rng = np.random.default_rng()
 
+
+
     if initalcontrolguess is None:
         initial_pulses = rng.uniform(-0.1, 0.1, size=(num_bins, len(control_algebra_list))) #CHECK THE RANGE OF INTIAAL GUEESES
+
+        #Testing!!
+        #initial_pulses = np.ones((num_bins, len(control_algebra_list))) #FOR TESTING
+
+
         flat_initial_guess = initial_pulses.flatten()
+
+
         if configint is True:
             starting_vector = Tools.vectorMaker(config.cartan_sets[active_system], rng.uniform(-1, 1, len(config.cartan_sets[active_system])), pauli_lie_array, index_map)
+            #starting_vector = Tools.vectorMaker(config.cartan_sets[active_system], np.ones(len(config.cartan_sets[active_system])), pauli_lie_array, index_map) #FOR TESTING 
+
         else:
             starting_vector = Tools.vectorMaker(config.starting_vector_terms, config.starting_vector_coeff, pauli_lie_array, index_map)
         total_initial_guesses = np.append(flat_initial_guess, starting_vector)
@@ -98,13 +109,40 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
     summary_csv = str(OUTPUT_DIR / f"optimization_summary_{summary_tag}.csv")
     control_csv = str(OUTPUT_DIR / f"optimization_control_{file_tag}.csv")
 
-    
+    #TEST
+    n_pulse = num_bins * num_controls
+    initial_dt = total_time / num_bins
+
+    scale = np.ones_like(total_initial_guesses, dtype=float)
+    scale[:n_pulse] = 1.0 / initial_dt   # optimizes pulse area theta = u * dt
+
+    z0 = total_initial_guesses / scale
+
+
+    opt_args = (
+        target_vector,
+        adjoint_drift_hamiltonian,
+        adjoint_control_matrices,
+        num_bins,
+        cartanidx,
+        configint,
+        config.time_opt,
+        target_infidelity,
+        config.alpha,
+    )
+
+    def scaled_objective(z):
+        x = z * scale
+        loss, grad_x = Simulation.optimizationloop(x, *opt_args)
+        return loss, grad_x * scale
+    #TEST
+
     try:
         with tqdm(total=maxiter, desc="Optimizing", unit="iter",disable=True) as pbar:
 
             def stop_callback(intermediate_result):
                 infidelity = intermediate_result.fun
-                irr = intermediate_result.x
+                irr = intermediate_result.x * scale
 
                 if np.array_equal(irr, Simulation.optimizationloop.last_x):
                     state = Simulation.optimizationloop.final_state
@@ -133,9 +171,8 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
                     raise StopIteration
 
             result = minimize(
-                fun=Simulation.optimizationloop,
-                x0=total_initial_guesses,
-                args=(target_vector, adjoint_drift_hamiltonian, adjoint_control_matrices, num_bins, cartanidx, configint, config.time_opt, target_infidelity, config.alpha),
+                fun=scaled_objective,
+                x0=z0,
                 method='L-BFGS-B',
                 jac=True, # Tells SciPy that our wrapper returns the gradient as the second output
                 callback=stop_callback,
@@ -144,6 +181,8 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
                         "ftol": 1e-14,  # Lowered from default 2.22e-9
                         "maxiter": maxiter,  # Give it enough iterations to reach the true minimum
                         "maxfun": 10000,
+                        "maxcor": 40,
+                        "maxls": 40
                     }
                     )
             #remeber that the gradient of with respect to each contol parameter scales as 1/d so goes to 0
@@ -162,8 +201,9 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
         history.append([run_id, n_qubits, 0, "Target", *target_vector,])
         #dont need scalar factor here only or inital state
         #off for the moment for latge hpc runs
-        #pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
+        pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
     
+    result.x = result.x*scale
     result_final_time = result.x[-1]
     result_flat_pulses = result.x[0:num_controls*num_bins]
     final_initial_state = result.x[num_controls*num_bins:-1]/scalarfactor
@@ -196,7 +236,7 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
         stateinfil = None
 
     Summary_CSV(task_id, run_id, n_qubits, result, final_infidelity, stateinfil, result_final_time, scalarfactor, match, numericalgap, analyticalgap, summary_csv, target_coeff, seed)
-    #Control_CSV(run_id, n_qubits, timeaxis, optimized_pulses, control_csv)
+    Control_CSV(run_id, n_qubits, timeaxis, optimized_pulses, control_csv)
 
     return result, final_infidelity, num_controls, stateinfil
 
@@ -288,7 +328,8 @@ def inital_invarient_perturb(invarient,cartanidx,rng):
 
         #pertubation by guasian noise scaled by the norm. norm on top so ibgger vectors get bigger kicks
         #divion by lencartanidx is to stop scaling with chnaging cartan size
-        cartanset = cartanset + (0.1*norm/np.sqrt(len(cartanidx))) * delta
+        kick = rng.uniform(0.1,0.3)
+        cartanset = cartanset + (kick*norm/np.sqrt(len(cartanidx))) * delta
 
         #rescaling the vector to keep it the same norm ie only a rotation
         new_norm = np.linalg.norm(cartanset)
@@ -320,46 +361,47 @@ def control_coeff_perturb(flat_pulses,num_bins,num_controls ,rng):
     weights /= np.linalg.norm(weights)
 
     coeffs = rng.normal(0.0, 1.0, size=(6, num_controls))
-    pulses2D += 0.1 * pulse_scale * ((basis * weights[None, :]) @ coeffs)
+    kick = rng.uniform(0.1,0.3)
+    pulses2D += kick * pulse_scale * ((basis * weights[None, :]) @ coeffs)
 
     return pulses2D.flatten()
 """
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    for j in range(6,11,1):
-        expectedmintime = (j*0.3)+0.15
-        lowerbound = expectedmintime-0.2
-        upperbound = expectedmintime+0.2
+    for j in range(6,7,1):
+        expectedmintime = (j * 0.3) + 0.15
+        lowerbound = expectedmintime - 0.2
+        upperbound = expectedmintime + 0.4
+        times = np.linspace(lowerbound,upperbound,10)
 
+
+        finebins = 15
+        warmstart_infil_tol=0.5e-5
         #random seed and number generator for reproducabilty
         ss = np.random.SeedSequence()
         seed = str(ss.entropy)
         rng = np.random.default_rng(ss)
         targetcoeff = rng.uniform(-1,1,(j-1))
+
+        
         warmstart = None
         task_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
-
-        result,infil,_ = main(j,4,targetcoeff,task_id,seed, 20,target,warmstart)
-        result = result.x
-        if infil<=1e-6:
-            warmstart = result[:-1] # comment out if you dont want warm starting
-        
-        for k in reversed(np.linspace(lowerbound,upperbound,10)):
+        for k in reversed(times):
             #need to make sure for each quantum speed limit test we keep the same random seed dist
             #need to also make sure we chnage the random seed dist for each parrallel run
             #need to chnage seed dist for each qubit number
-            result,infil,_ = main(j,k,targetcoeff,task_id,seed, 20,target,warmstart)
+            #[0.5930126233891911, -0.32147519957416343, 0.4181976767649005, 0.6074515895784973, 0.03321135388414055]
+            result,infil,_ ,_= main(j,k,targetcoeff,task_id,seed, finebins,warmstart_infil_tol,warmstart)
             result = result.x
-            if infil<=1e-6:
+
+            if infil<=warmstart_infil_tol:
                 warmstart = result[:-1] # comment out if you dont want warm starting
-"""
 
 #[0.6812058258357233, 0.21605029843051915, 0.49898351379220446, 0.12110209414260246, -0.4750059232824524]
 #Current setup find tmin for a unifrom distbrution varying the target after finding tmin 
-
-
+"""
 if __name__ == "__main__":
     OUTPUT_DIR = Path(__file__).resolve().parent / "output"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -435,4 +477,4 @@ if __name__ == "__main__":
                 for k in times
             ]
             for f in as_completed(sweep_futures):
-                f.result()  
+                f.result()

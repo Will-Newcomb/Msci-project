@@ -201,7 +201,7 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
         history.append([run_id, n_qubits, 0, "Target", *target_vector,])
         #dont need scalar factor here only or inital state
         #off for the moment for latge hpc runs
-        pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
+        #pd.DataFrame(history, columns=columns).to_csv(history_csv, index=False)
     
     result.x = result.x*scale
     result_final_time = result.x[-1]
@@ -236,7 +236,7 @@ def main(n_qubits, time, target_coeff, task_id, seed, numbins, target,initalcont
         stateinfil = None
 
     Summary_CSV(task_id, run_id, n_qubits, result, final_infidelity, stateinfil, result_final_time, scalarfactor, match, numericalgap, analyticalgap, summary_csv, target_coeff, seed)
-    Control_CSV(run_id, n_qubits, timeaxis, optimized_pulses, control_csv)
+    #Control_CSV(run_id, n_qubits, timeaxis, optimized_pulses, control_csv)
 
     return result, final_infidelity, num_controls, stateinfil
 

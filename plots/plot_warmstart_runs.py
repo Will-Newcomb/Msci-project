@@ -291,13 +291,13 @@ def main() -> None:
     parser.add_argument(
         "--folder",
         type=Path,
-        default=Path(r"c:\Users\willi\OneDrive\Desktop\results\run 1 warmstart not through"),
+        default=Path(r"c:\Users\willi\OneDrive\Desktop\results\Half run some converged"),
         help="Folder containing optimization_summary_*.csv files",
     )
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path(__file__).resolve().parent / "run_1_warmstart_not_through",
+        default=Path(__file__).resolve().parent / "Half run some converged",
         help="Output directory for PNG plots",
     )
     args = parser.parse_args()

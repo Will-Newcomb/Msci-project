@@ -435,85 +435,81 @@ if __name__ == "__main__":
         warmstart = None
         kick=False
 
-coarse_by_time = {}
-failed_times = []
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from datetime import datetime
-import numpy as np
+        coarse_by_time = {}
+        failed_times = []
 
-if __name__ == "__main__":
 
-    # --- Stage 1: Coarse warm-start sweep ---
-    with ProcessPoolExecutor(max_workers=n_workers) as ex:
-        for warmstarttime in reversed(warmstarttimes):
-            warmstart_futures = [
-                ex.submit(
-                    main, j, warmstarttime, targetcoeff, task_id, seed,
-                    coarse_bins, infil_tol,
-                    warmstart if i < (n_workers // 2 - 1) else False,
-                    kick=(kick and i != 0)
+        # --- Stage 1: Coarse warm-start sweep ---
+        with ProcessPoolExecutor(max_workers=n_workers) as ex:
+            for warmstarttime in reversed(warmstarttimes):
+                warmstart_futures = [
+                    ex.submit(
+                        main, j, warmstarttime, targetcoeff, task_id, seed,
+                        coarse_bins, infil_tol,
+                        warmstart if i < (n_workers // 2 - 1) else None,
+                        kick=(kick and i != 0)
+                    )
+                    for i in range(n_workers)
+                ]
+
+                converged = []
+                for f in as_completed(warmstart_futures):
+                    result, infil, numcontrols, statinfil = f.result()
+                    converged.append((infil, statinfil, result.x[:-1]))
+
+                best_infil, _, best_vec = min(
+                    converged,
+                    key=lambda item: (item[0] > infil_tol, item[1] if item[1] is not None else item[0], item[0])
                 )
-                for i in range(n_workers)
+
+                if best_infil <= infil_tol:
+                    warmstart = best_vec
+                    kick = True
+                    coarse_by_time[warmstarttime] = best_vec
+
+                    for ft in list(failed_times):
+                        retry_best_infil = float("inf")
+                        retry_best_vec = None
+
+                        while retry_best_infil > infil_tol:
+                            retry_futures = [
+                                ex.submit(main, j, ft, targetcoeff, task_id, seed, coarse_bins, infil_tol, None, kick=False)
+                                for _ in range(n_workers)
+                            ]
+                            retry_converged = []
+                            for f in as_completed(retry_futures):
+                                result, infil, numcontrols, statinfil = f.result()
+                                retry_converged.append((infil, statinfil, result.x[:-1]))
+
+                            retry_best_infil, _, retry_best_vec = min(
+                                retry_converged,
+                                key=lambda item: (item[0] > infil_tol, item[1] if item[1] is not None else item[0], item[0])
+                            )
+
+                        coarse_by_time[ft] = retry_best_vec
+                        failed_times.remove(ft)
+                else:
+                    failed_times.append(warmstarttime)
+                    coarse_by_time[warmstarttime] = best_vec if best_infil <= 10 * infil_tol else warmstart
+
+        # --- Stage 2: Build fine warm starts AFTER coarse pool closes ---
+        fine_by_time = {}
+        for t, ws in coarse_by_time.items():
+            if ws is None:
+                fine_by_time[t] = None
+                continue
+            control_coeff = ws[: coarse_bins * j * numcontrols].reshape((coarse_bins * j, numcontrols))
+            control_coeff = coarse_to_fine(control_coeff, coarse_bins * j, fine_bins * j)
+            fine_by_time[t] = np.concatenate([control_coeff.flatten(), ws[coarse_bins * j * numcontrols :]])
+
+        base_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        task_id = f"FINE_{base_id}"
+
+        # --- Stage 3: Fine quantum speed-limit sweep ---
+        with ProcessPoolExecutor(max_workers=n_workers) as fine_ex:
+            sweep_futures = [
+                fine_ex.submit(main, j, k, targetcoeff, task_id, seed, fine_bins, fine_infil_target, fine_by_time[k])
+                for k in times
             ]
-
-            converged = []
-            for f in as_completed(warmstart_futures):
-                result, infil, numcontrols, statinfil = f.result()
-                converged.append((infil, statinfil, result.x[:-1]))
-
-            best_infil, _, best_vec = min(
-                converged,
-                key=lambda item: (item[0] > infil_tol, item[1] if item[1] is not None else item[0], item[0])
-            )
-
-            if best_infil <= infil_tol:
-                warmstart = best_vec
-                kick = True
-                coarse_by_time[warmstarttime] = best_vec
-
-                for ft in list(failed_times):
-                    retry_best_infil = float("inf")
-                    retry_best_vec = None
-
-                    while retry_best_infil > infil_tol:
-                        retry_futures = [
-                            ex.submit(main, j, ft, targetcoeff, task_id, seed, coarse_bins, infil_tol, False, kick=False)
-                            for _ in range(n_workers)
-                        ]
-                        retry_converged = []
-                        for f in as_completed(retry_futures):
-                            result, infil, numcontrols, statinfil = f.result()
-                            retry_converged.append((infil, statinfil, result.x[:-1]))
-
-                        retry_best_infil, _, retry_best_vec = min(
-                            retry_converged,
-                            key=lambda item: (item[0] > infil_tol, item[1] if item[1] is not None else item[0], item[0])
-                        )
-
-                    coarse_by_time[ft] = retry_best_vec
-                    failed_times.remove(ft)
-            else:
-                failed_times.append(warmstarttime)
-                coarse_by_time[warmstarttime] = best_vec if best_infil <= 10 * infil_tol else warmstart
-
-    # --- Stage 2: Build fine warm starts AFTER coarse pool closes ---
-    fine_by_time = {}
-    for t, ws in coarse_by_time.items():
-        if ws is None:
-            fine_by_time[t] = None
-            continue
-        control_coeff = ws[: coarse_bins * j * numcontrols].reshape((coarse_bins * j, numcontrols))
-        control_coeff = coarse_to_fine(control_coeff, coarse_bins * j, fine_bins * j)
-        fine_by_time[t] = np.concatenate([control_coeff.flatten(), ws[coarse_bins * j * numcontrols :]])
-
-    base_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    task_id = f"FINE_{base_id}"
-
-    # --- Stage 3: Fine quantum speed-limit sweep ---
-    with ProcessPoolExecutor(max_workers=n_workers) as fine_ex:
-        sweep_futures = [
-            fine_ex.submit(main, j, k, targetcoeff, task_id, seed, fine_bins, fine_infil_target, fine_by_time[k])
-            for k in times
-        ]
-        for f in as_completed(sweep_futures):
-            f.result()
+            for f in as_completed(sweep_futures):
+                f.result()
